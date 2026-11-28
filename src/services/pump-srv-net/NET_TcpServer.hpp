@@ -6,8 +6,8 @@
  *          This file declares:
  *           + NetConnId_t / NetReceiveHandler_t: a client's id and the app's
  *             "client has input" callback
- *           + TcpServer: accepts clients on its configured address and answers PWP
- *             (Pumpkin Wire Protocol) requests
+ *           + TcpServer: accepts clients on its configured address and moves their
+ *             bytes; what the bytes mean is up to the receive handler
  *           + NET_Init / NET_RunServer / NET_StopServer / NET_DeinitServer: the
  *             app's single server, owned by NET (front door)
  *           + NET_Receive / NET_Queue / NET_Close / NET_GetPort: what the handler uses
