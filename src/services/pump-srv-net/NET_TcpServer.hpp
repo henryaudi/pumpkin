@@ -10,7 +10,7 @@
  *             (Pumpkin Wire Protocol) requests
  *           + NET_Init / NET_RunServer / NET_StopServer / NET_DeinitServer: the
  *             app's single server, owned by NET (front door)
- *           + NET_Receive / NET_Send / NET_Close / NET_GetPort: what the handler uses
+ *           + NET_Receive / NET_Queue / NET_Close / NET_GetPort: what the handler uses
  ******************************************************************************
  * @attention
  *
@@ -93,14 +93,15 @@ public:
     int receive(NetConnId_t u64_ConnId, std::string** ptr_InBuff);
 
     /**
-     * @brief Queues bytes for a client; they are sent as soon as the socket accepts them.
+     * @brief Queues bytes for a client;
      *
      * @param u64_ConnId The connection.
-     * @param sz_Data    The bytes to send.
+     * @param sz_Data    The bytes to queue.
      *
-     * @return P_OK; -P_EINVARG for a connection that no longer exists or is closing.
+     * @return P_OK; -P_EINVARG for a connection that no longer exists or is closing; -P_ERANGE
+     *         if they don't fit in the write buffer (nothing is queued).
      */
-    int send(NetConnId_t u64_ConnId, const std::string& sz_Data);
+    int queue(NetConnId_t u64_ConnId, const std::string& sz_Data);
 
     /**
      * @brief Closes a connection once everything already queued is sent. Anything the client
@@ -131,7 +132,7 @@ private:
     int  openListenSocket();
     void acceptConnections();
     int  readFrom(NetConnId_t u64_ConnId, Connection& str_Connection);
-    int  writeTo(NetConnId_t u64_ConnId, Connection& str_Connection);
+    int  writeTo(Connection& str_Connection);
     void handleInput(NetConnId_t u64_ConnId, Connection& str_Connection);
     void closeFinishedConnections(NetConnId_t u64_ConnId);
 
@@ -185,14 +186,15 @@ void NET_StopServer();
 int NET_Receive(NetConnId_t u64_ConnId, std::string** ptr_InBuff);
 
 /**
- * @brief Queues bytes for a client (see TcpServer::send()). Call it only from the receive handler.
+ * @brief Queues bytes for a client (see TcpServer::queue()). Call it only from the receive handler.
  *
  * @param u64_ConnId The connection.
- * @param sz_Data    The bytes to send.
+ * @param sz_Data    The bytes to queue.
  *
- * @return P_OK; -P_ENOTINIT if no server exists; -P_EINVARG for an unknown or closing connection.
+ * @return P_OK; -P_ENOTINIT if no server exists; -P_EINVARG for an unknown or closing connection;
+ *         -P_ERANGE if the bytes don't fit in the write buffer (nothing is queued).
  */
-int NET_Send(NetConnId_t u64_ConnId, const std::string& sz_Data);
+int NET_Queue(NetConnId_t u64_ConnId, const std::string& sz_Data);
 
 /**
  * @brief Closes a client once its queued bytes are sent.
