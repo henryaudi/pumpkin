@@ -61,14 +61,14 @@ TEST(ExtractLine, RemovesCarriageReturn) {
 }
 
 TEST(ParseLine, Ping) {
-    const ParseResult str_Result = PWP_ParseLine("PING");
+    const PWP_ParsedRequest str_Result = PWP_ParseLine("PING");
     ASSERT_TRUE(str_Result.opt_Request.has_value());
     EXPECT_EQ(str_Result.opt_Request.value().enm_Opcode, PwpOpcode::OP_PING);
     EXPECT_EQ(str_Result.opt_Request.value().u32_RequestId, 0u);  // text has no request ids
 }
 
 TEST(ParseLine, RequestNameIsCaseInsensitive) {
-    const ParseResult str_Result = PWP_ParseLine("get name");
+    const PWP_ParsedRequest str_Result = PWP_ParseLine("get name");
     ASSERT_TRUE(str_Result.opt_Request.has_value());
     EXPECT_EQ(str_Result.opt_Request.value().enm_Opcode, PwpOpcode::OP_GET);
     EXPECT_EQ(str_Result.opt_Request.value().vec_Args, std::vector<std::string>{"name"});
@@ -76,7 +76,7 @@ TEST(ParseLine, RequestNameIsCaseInsensitive) {
 
 /* Bug 4: SET takes key value pairs */
 TEST(ParseLine, SetTakesKeyValuePairs) {
-    const ParseResult str_Result = PWP_ParseLine("SET person/name/01 jack person/name/02 tim");
+    const PWP_ParsedRequest str_Result = PWP_ParseLine("SET person/name/01 jack person/name/02 tim");
     ASSERT_TRUE(str_Result.opt_Request.has_value());
     EXPECT_EQ(str_Result.opt_Request.value().enm_Opcode, PwpOpcode::OP_SET);
     const std::vector<std::string> vec_Expected = {"person/name/01", "jack", "person/name/02",
@@ -85,7 +85,7 @@ TEST(ParseLine, SetTakesKeyValuePairs) {
 }
 
 TEST(ParseLine, DelTakesOneKey) {
-    const ParseResult str_Result = PWP_ParseLine("DEL name");
+    const PWP_ParsedRequest str_Result = PWP_ParseLine("DEL name");
     ASSERT_TRUE(str_Result.opt_Request.has_value());
     EXPECT_EQ(str_Result.opt_Request.value().enm_Opcode, PwpOpcode::OP_DEL);
     EXPECT_EQ(str_Result.opt_Request.value().vec_Args, std::vector<std::string>{"name"});
@@ -98,7 +98,7 @@ TEST(ParseLine, EmptyLineGivesError) {
 
 /* Argument counts are CDE's job: the parser passes them through unchecked */
 TEST(ParseLine, ArgumentsAreNotCheckedHere) {
-    const ParseResult str_Result = PWP_ParseLine("GET a b");
+    const PWP_ParsedRequest str_Result = PWP_ParseLine("GET a b");
     ASSERT_TRUE(str_Result.opt_Request.has_value());
     const std::vector<std::string> vec_Expected = {"a", "b"};
     EXPECT_EQ(str_Result.opt_Request.value().vec_Args, vec_Expected);
@@ -108,7 +108,7 @@ TEST(ParseLine, ArgumentsAreNotCheckedHere) {
 }
 
 TEST(ParseLine, UnknownRequestGivesError) {
-    const ParseResult str_Result = PWP_ParseLine("hello");
+    const PWP_ParsedRequest str_Result = PWP_ParseLine("hello");
     EXPECT_FALSE(str_Result.opt_Request.has_value());
     EXPECT_EQ(str_Result.sz_Error, "Unknown request: 'HELLO'");
 }
@@ -117,14 +117,14 @@ TEST(ParseLine, UnknownRequestGivesError) {
 TEST(ParseLine, TrailingWhitespaceIsIgnored) {
     EXPECT_TRUE(PWP_ParseLine("PING      ").opt_Request.has_value());
 
-    const ParseResult str_Result = PWP_ParseLine("GET name  ");
+    const PWP_ParsedRequest str_Result = PWP_ParseLine("GET name  ");
     ASSERT_TRUE(str_Result.opt_Request.has_value());
     EXPECT_EQ(str_Result.opt_Request.value().vec_Args, std::vector<std::string>{"name"});
 }
 
 /* Bug 2: extra whitespace between words */
 TEST(ParseLine, ExtraSpacesBetweenWordsAreIgnored) {
-    const ParseResult str_Result = PWP_ParseLine("SET   name    pumpkin");
+    const PWP_ParsedRequest str_Result = PWP_ParseLine("SET   name    pumpkin");
     ASSERT_TRUE(str_Result.opt_Request.has_value());
     const std::vector<std::string> vec_Expected = {"name", "pumpkin"};
     EXPECT_EQ(str_Result.opt_Request.value().vec_Args, vec_Expected);
@@ -132,7 +132,7 @@ TEST(ParseLine, ExtraSpacesBetweenWordsAreIgnored) {
 
 /* Bug 5: tabs */
 TEST(ParseLine, TabsSeparateWords) {
-    const ParseResult str_Result = PWP_ParseLine("SET\tname\t\tpumpkin\t");
+    const PWP_ParsedRequest str_Result = PWP_ParseLine("SET\tname\t\tpumpkin\t");
     ASSERT_TRUE(str_Result.opt_Request.has_value());
     const std::vector<std::string> vec_Expected = {"name", "pumpkin"};
     EXPECT_EQ(str_Result.opt_Request.value().vec_Args, vec_Expected);
@@ -148,7 +148,7 @@ TEST(ParseLine, ExtraCarriageReturnIsIgnored) {
 
 /* Bug 10: "\r" separates words, so it can never end up inside a key or value */
 TEST(ParseLine, CarriageReturnSeparatesWords) {
-    const ParseResult str_Result = PWP_ParseLine("SET a\rb");
+    const PWP_ParsedRequest str_Result = PWP_ParseLine("SET a\rb");
     ASSERT_TRUE(str_Result.opt_Request.has_value());
     const std::vector<std::string> vec_Expected = {"a", "b"};
     EXPECT_EQ(str_Result.opt_Request.value().vec_Args, vec_Expected);

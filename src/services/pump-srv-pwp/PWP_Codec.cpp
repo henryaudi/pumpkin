@@ -103,14 +103,14 @@ std::string pwp_popNextWord(std::string& sz_Text) {
 }
 
 /**
- * @brief Creates a ParseResult object with an error message.
+ * @brief Creates a PWP_ParsedRequest object with an error message.
  *
- * @param sz_Message The error message to set in the ParseResult.
+ * @param sz_Message The error message to set in the PWP_ParsedRequest.
  *
- * @return A ParseResult object with the error message set.
+ * @return A PWP_ParsedRequest object with the error message set.
  */
-ParseResult pwp_makeError(const std::string& sz_Message) {
-    ParseResult str_Result;
+PWP_ParsedRequest pwp_makeError(const std::string& sz_Message) {
+    PWP_ParsedRequest str_Result;
     str_Result.sz_Error = sz_Message;
     return str_Result;
 }
@@ -159,7 +159,7 @@ std::optional<std::string> PWP_ExtractLine(std::string& sz_Buffer) {
     return sz_Line;
 }
 
-ParseResult PWP_ParseLine(const std::string& sz_Line) {
+PWP_ParsedRequest PWP_ParseLine(const std::string& sz_Line) {
     std::string sz_Tmp = pwp_trim(sz_Line);
 
     /* Extract the first word (the request name) */
@@ -188,7 +188,7 @@ ParseResult PWP_ParseLine(const std::string& sz_Line) {
         str_Request.vec_Args.push_back(pwp_popNextWord(sz_Tmp));
     }
 
-    ParseResult str_Result;
+    PWP_ParsedRequest str_Result;
     str_Result.opt_Request = std::move(str_Request);
 
     return str_Result;

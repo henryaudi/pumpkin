@@ -33,7 +33,7 @@ namespace pumpkin::services {
 constexpr size_t PWP_MAX_LINE_LENGTH = 64 * 1024;
 constexpr char   PWP_WHITESPACE[]    = " \t\r";
 
-struct ParseResult {
+struct PWP_ParsedRequest {
     std::optional<PwpRequest> opt_Request;
     std::string               sz_Error;
 };
@@ -61,7 +61,7 @@ std::optional<std::string> PWP_ExtractLine(std::string& sz_Buffer);
  *
  * @return The request, or an error for an empty line or an unknown request name.
  */
-ParseResult PWP_ParseLine(const std::string& sz_Line);
+PWP_ParsedRequest PWP_ParseLine(const std::string& sz_Line);
 
 /**
  * @brief Converts a reply into the text sent to the client.
