@@ -76,7 +76,8 @@ TEST(ParseLine, RequestNameIsCaseInsensitive) {
 
 /* Bug 4: SET takes key value pairs */
 TEST(ParseLine, SetTakesKeyValuePairs) {
-    const PWP_ParsedRequest str_Result = PWP_ParseLine("SET person/name/01 jack person/name/02 tim");
+    const PWP_ParsedRequest str_Result =
+        PWP_ParseLine("SET person/name/01 jack person/name/02 tim");
     ASSERT_TRUE(str_Result.opt_Request.has_value());
     EXPECT_EQ(str_Result.opt_Request.value().enm_Opcode, PwpOpcode::OP_SET);
     const std::vector<std::string> vec_Expected = {"person/name/01", "jack", "person/name/02",
