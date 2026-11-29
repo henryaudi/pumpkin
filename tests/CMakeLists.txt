@@ -76,3 +76,16 @@ target_link_libraries(pump-srv-cms-tests PRIVATE
     pumpkin::warnings
     GTest::gtest_main)
 gtest_discover_tests(pump-srv-cms-tests)
+
+# ---- pump-app-pdo (NET + PDO + PWP + CDE over real TCP on 127.0.0.1) ----
+add_executable(pump-app-pdo-tests
+    applications/pump-app-pdo/PDO_OrchestratorTest.cpp)
+target_link_libraries(pump-app-pdo-tests PRIVATE
+    pump::app-pdo
+    pump::srv-pwp
+    pump::cmn-log
+    pump::cmn-stat
+    pumpkin::warnings
+    GTest::gtest_main
+    Threads::Threads)
+gtest_discover_tests(pump-app-pdo-tests)

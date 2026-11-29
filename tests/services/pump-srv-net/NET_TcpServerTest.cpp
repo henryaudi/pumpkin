@@ -2,13 +2,13 @@
  ******************************************************************************
  * @file    NET_TcpServerTest.cpp
  * @author  Shangjie Zheng
- * @brief   End-to-end tests for the TCP server, over real sockets on 127.0.0.1.
+ * @brief   Tests for the TCP server, over real sockets on 127.0.0.1.
  *          This file tests:
- *           + PING, pipelined requests, requests split across sends
- *           + Several clients sharing one store, errors not closing the connection
- *           + Lines longer than PWP_MAX_LINE_LENGTH closing the connection
- *           + Big replies beyond the write-buffer limit (backpressure)
- *           + Half-closed clients still receiving every reply
+ *           + start()/run() results, and the NET_* front door
+ *           + Handlers seeing input in order, including split and pipelined input
+ *           + NET_Close() sending queued bytes first
+ *           + The read-buffer limit, and queue() refusing what doesn't fit
+ *           + Big replies past the write limit (input waits), half-closed clients
  ******************************************************************************
  * @attention
  *
@@ -37,10 +37,11 @@
 
 #include "common/pump-cmn-log/LOG_Logger.hpp"
 #include "common/pump-cmn-stat/STAT_Status.hpp"
-#include "services/pump-srv-pwp/PWP_Codec.hpp"
 
 namespace pumpkin::services {
 namespace {
+
+constexpr size_t NET_TEST_BIG_REPLY = 60000;  // one big reply line, without its "\n"
 
 /**
  * @brief NET's default config with a chosen port (0 = any free port).
@@ -107,270 +108,319 @@ std::string net_readLines(int fd_Socket, int int_LineCount) {
     return sz_Received;
 }
 
-/* Runs a server on a free port in a background thread for the duration of each test. */
-class TcpServerTest : public ::testing::Test {
+// ---- Test handlers ------------------------------------------------------------------------------
+
+/* Sends every byte straight back */
+void net_echoHandler(NetConnId_t u64_ConnId) {
+    std::string* ptr_InBuff = nullptr;
+    if (NET_Receive(u64_ConnId, &ptr_InBuff) < 0) {
+        return;
+    }
+    NET_Queue(u64_ConnId, *ptr_InBuff);
+    ptr_InBuff->clear();
+}
+
+/* Sends back one complete line per call; an unfinished line stays for later */
+void net_lineEchoHandler(NetConnId_t u64_ConnId) {
+    std::string* ptr_InBuff = nullptr;
+    if (NET_Receive(u64_ConnId, &ptr_InBuff) < 0) {
+        return;
+    }
+    const size_t siz_End = ptr_InBuff->find('\n');
+    if (siz_End == std::string::npos) {
+        return;
+    }
+    NET_Queue(u64_ConnId, ptr_InBuff->substr(0, siz_End + 1));
+    ptr_InBuff->erase(0, siz_End + 1);
+}
+
+/* Answers each complete line with one big line, to fill the write buffer fast */
+void net_bigReplyHandler(NetConnId_t u64_ConnId) {
+    std::string* ptr_InBuff = nullptr;
+    if (NET_Receive(u64_ConnId, &ptr_InBuff) < 0) {
+        return;
+    }
+    const size_t siz_End = ptr_InBuff->find('\n');
+    if (siz_End == std::string::npos) {
+        return;
+    }
+    ptr_InBuff->erase(0, siz_End + 1);
+    NET_Queue(u64_ConnId, std::string(NET_TEST_BIG_REPLY, 'v') + "\n");
+}
+
+/* Never uses its input, so the read buffer only grows */
+void net_ignoreHandler([[maybe_unused]] NetConnId_t u64_ConnId) {}
+
+/* Answers any input with "BYE", then closes */
+void net_byeHandler(NetConnId_t u64_ConnId) {
+    NET_Queue(u64_ConnId, "BYE\n");
+    NET_Close(u64_ConnId);
+}
+
+/* Tries to queue 2 MB at once (twice NET_MAX_WRITE_BUFFER), then says whether NET refused it */
+void net_hugeSendHandler(NetConnId_t u64_ConnId) {
+    std::string* ptr_InBuff = nullptr;
+    if (NET_Receive(u64_ConnId, &ptr_InBuff) < 0) {
+        return;
+    }
+    ptr_InBuff->clear();
+    const int int_Ret = NET_Queue(u64_ConnId, std::string(2 * 1024 * 1024, 'x'));
+    NET_Queue(u64_ConnId, (int_Ret == -P_ERANGE) ? "REFUSED\n" : "QUEUED\n");
+}
+
+/* Runs the app's server on a free port in a background thread, with the handler a test picks */
+class NetRunningTest : public ::testing::Test {
 protected:
     void SetUp() override {
         LOG_Init("info");  // apply our log format before the server logs
-        ASSERT_EQ(m_obj_server.start(), P_OK);
-        m_thr_server = std::thread([this] { m_obj_server.run(); });
     }
 
     void TearDown() override {
-        m_obj_server.stop();
+        NET_StopServer();
         if (m_thr_server.joinable()) {
             m_thr_server.join();
         }
+        NET_DeinitServer();
+    }
+
+    void startWith(NetReceiveHandler_t fn_Handler) {
+        ASSERT_EQ(NET_Init(net_configOnPort(0), fn_Handler), P_OK);
+        ASSERT_EQ(NET_GetPort(&m_u16_port), P_OK);
+        m_thr_server = std::thread([] { NET_RunServer(); });
     }
 
     int connectClient() {
-        return net_connectTo(m_obj_server.port());
+        return net_connectTo(m_u16_port);
     }
 
-    applications::KvStore m_obj_store;
-    TcpServer             m_obj_server{net_configOnPort(0), m_obj_store};
-    std::thread           m_thr_server;
+    uint16_t    m_u16_port = 0;
+    std::thread m_thr_server;
 };
+
+// ---- TcpServer start()/run() --------------------------------------------------------------------
 
 /* start() reports WHY it failed: a port that is already taken gives -P_EADDRINUSE */
 TEST(TcpServerStart, PortInUseReturnsAddrInUse) {
-    applications::KvStore obj_Store;
-    TcpServer             obj_First(net_configOnPort(0), obj_Store);
+    TcpServer obj_First(net_configOnPort(0));
     ASSERT_EQ(obj_First.start(), P_OK);
 
-    TcpServer obj_Second(net_configOnPort(obj_First.port()), obj_Store);
+    TcpServer obj_Second(net_configOnPort(obj_First.port()));
     EXPECT_EQ(obj_Second.start(), -P_EADDRINUSE);
-}
-
-/* run() without a successful start() returns at once instead of looping forever */
-TEST(TcpServerRun, WithoutStartReturnsNotInit) {
-    applications::KvStore obj_Store;
-    TcpServer             obj_Server(net_configOnPort(0), obj_Store);
-    EXPECT_EQ(obj_Server.run(), -P_ENOTINIT);
-}
-
-/* run() returns P_OK when it stops because stop() was called */
-TEST(TcpServerRun, ReturnsZeroAfterStop) {
-    applications::KvStore obj_Store;
-    TcpServer             obj_Server(net_configOnPort(0), obj_Store);
-    ASSERT_EQ(obj_Server.start(), P_OK);
-
-    int         int_RunResult = -P_EIO;
-    std::thread thr_Server([&] { int_RunResult = obj_Server.run(); });
-    obj_Server.stop();
-    thr_Server.join();
-    EXPECT_EQ(int_RunResult, P_OK);
 }
 
 /* Issue #9: a failed start() leaves the server not started, so run() reports it */
 TEST(TcpServerStart, FailureLeavesServerNotStarted) {
-    applications::KvStore obj_Store;
-    TcpServer             obj_First(net_configOnPort(0), obj_Store);
+    TcpServer obj_First(net_configOnPort(0));
     ASSERT_EQ(obj_First.start(), P_OK);
 
-    TcpServer obj_Second(net_configOnPort(obj_First.port()), obj_Store);
+    TcpServer obj_Second(net_configOnPort(obj_First.port()));
     EXPECT_EQ(obj_Second.start(), -P_EADDRINUSE);
-    EXPECT_EQ(obj_Second.run(), -P_ENOTINIT);
+    EXPECT_EQ(obj_Second.run(net_ignoreHandler), -P_ENOTINIT);
 }
 
 /* Issue #9: after a failure, start() can be retried once the port is free */
 TEST(TcpServerStart, CanBeRetriedAfterFailure) {
-    applications::KvStore obj_Store;
-    uint16_t              u16_Port = 0;
+    uint16_t u16_Port = 0;
     {
-        TcpServer obj_First(net_configOnPort(0), obj_Store);
+        TcpServer obj_First(net_configOnPort(0));
         ASSERT_EQ(obj_First.start(), P_OK);
         u16_Port = obj_First.port();
 
-        TcpServer obj_Second(net_configOnPort(u16_Port), obj_Store);
+        TcpServer obj_Second(net_configOnPort(u16_Port));
         EXPECT_EQ(obj_Second.start(), -P_EADDRINUSE);
     }  // both destroyed here: the port is free again
 
-    TcpServer obj_Retry(net_configOnPort(u16_Port), obj_Store);
+    TcpServer obj_Retry(net_configOnPort(u16_Port));
     EXPECT_EQ(obj_Retry.start(), P_OK);
 }
 
 /* start() on a server that is already started is refused instead of leaking a second socket */
 TEST(TcpServerStart, SecondStartReturnsAlready) {
-    applications::KvStore obj_Store;
-    TcpServer             obj_Server(net_configOnPort(0), obj_Store);
+    TcpServer obj_Server(net_configOnPort(0));
     ASSERT_EQ(obj_Server.start(), P_OK);
     EXPECT_EQ(obj_Server.start(), -P_EALREADY);
 }
 
-TEST_F(TcpServerTest, PingReturnsPong) {
+/* run() without a successful start() returns at once instead of looping forever */
+TEST(TcpServerRun, WithoutStartReturnsNotInit) {
+    TcpServer obj_Server(net_configOnPort(0));
+    EXPECT_EQ(obj_Server.run(net_ignoreHandler), -P_ENOTINIT);
+}
+
+TEST(TcpServerRun, NullHandlerIsInvalid) {
+    TcpServer obj_Server(net_configOnPort(0));
+    ASSERT_EQ(obj_Server.start(), P_OK);
+    EXPECT_EQ(obj_Server.run(nullptr), -P_EINVARG);
+}
+
+/* run() returns P_OK when it stops because stop() was called */
+TEST(TcpServerRun, ReturnsZeroAfterStop) {
+    TcpServer obj_Server(net_configOnPort(0));
+    ASSERT_EQ(obj_Server.start(), P_OK);
+
+    int         int_RunResult = -P_EIO;
+    std::thread thr_Server([&] { int_RunResult = obj_Server.run(net_ignoreHandler); });
+    obj_Server.stop();
+    thr_Server.join();
+    EXPECT_EQ(int_RunResult, P_OK);
+}
+
+// ---- Moving bytes -------------------------------------------------------------------------------
+
+TEST_F(NetRunningTest, EchoesBytesBack) {
+    startWith(net_echoHandler);
     const int fd_Client = connectClient();
     ASSERT_NE(fd_Client, -1);
-    net_sendAll(fd_Client, "PING\n");
-    EXPECT_EQ(net_readLines(fd_Client, 1), "PONG\n");
+    net_sendAll(fd_Client, "hello\n");
+    EXPECT_EQ(net_readLines(fd_Client, 1), "hello\n");
     close(fd_Client);
 }
 
-TEST_F(TcpServerTest, ConnectionStaysOpenBetweenRequests) {
+TEST_F(NetRunningTest, ConnectionStaysOpenBetweenSends) {
+    startWith(net_echoHandler);
     const int fd_Client = connectClient();
     ASSERT_NE(fd_Client, -1);
-
-    /* Two separate request/reply round trips on the same connection */
-    net_sendAll(fd_Client, "SET name pumpkin\n");
-    EXPECT_EQ(net_readLines(fd_Client, 1), "OK\n");
-    net_sendAll(fd_Client, "GET name\n");
-    EXPECT_EQ(net_readLines(fd_Client, 1), "VALUE pumpkin\n");
+    net_sendAll(fd_Client, "one\n");
+    EXPECT_EQ(net_readLines(fd_Client, 1), "one\n");
+    net_sendAll(fd_Client, "two\n");
+    EXPECT_EQ(net_readLines(fd_Client, 1), "two\n");
     close(fd_Client);
 }
 
-TEST_F(TcpServerTest, PipelinedRequestsAreAnsweredInOrder) {
+TEST_F(NetRunningTest, PipelinedLinesAreHandledInOrder) {
+    startWith(net_lineEchoHandler);
     const int fd_Client = connectClient();
     ASSERT_NE(fd_Client, -1);
-    net_sendAll(fd_Client, "SET name pumpkin\nGET name\nDEL name\nGET name\n");
-    EXPECT_EQ(net_readLines(fd_Client, 4), "OK\nVALUE pumpkin\nINT 1\nNIL\n");
+    net_sendAll(fd_Client, "a\nb\nc\n");
+    EXPECT_EQ(net_readLines(fd_Client, 3), "a\nb\nc\n");
     close(fd_Client);
 }
 
-TEST_F(TcpServerTest, RequestSplitAcrossSendsIsHandled) {
+TEST_F(NetRunningTest, LineSplitAcrossSendsIsHandled) {
+    startWith(net_lineEchoHandler);
     const int fd_Client = connectClient();
     ASSERT_NE(fd_Client, -1);
-    net_sendAll(fd_Client, "SET na");
-    net_sendAll(fd_Client, "me pumpkin\nGET name\n");
-    EXPECT_EQ(net_readLines(fd_Client, 2), "OK\nVALUE pumpkin\n");
+    net_sendAll(fd_Client, "pump");
+    net_sendAll(fd_Client, "kin\nnext\n");
+    EXPECT_EQ(net_readLines(fd_Client, 2), "pumpkin\nnext\n");
     close(fd_Client);
 }
 
-TEST_F(TcpServerTest, ClientsShareTheSameStore) {
-    const int fd_Writer = connectClient();
-    const int fd_Reader = connectClient();
-    ASSERT_NE(fd_Writer, -1);
-    ASSERT_NE(fd_Reader, -1);
-    net_sendAll(fd_Writer, "SET name pumpkin\n");
-    EXPECT_EQ(net_readLines(fd_Writer, 1), "OK\n");
-    net_sendAll(fd_Reader, "GET name\n");
-    EXPECT_EQ(net_readLines(fd_Reader, 1), "VALUE pumpkin\n");
-    close(fd_Writer);
-    close(fd_Reader);
-}
-
-TEST_F(TcpServerTest, InvalidRequestKeepsConnectionOpen) {
+TEST_F(NetRunningTest, CloseSendsQueuedBytesFirst) {
+    startWith(net_byeHandler);
     const int fd_Client = connectClient();
     ASSERT_NE(fd_Client, -1);
-    net_sendAll(fd_Client, "HELLO\nPING\n");
-    EXPECT_EQ(net_readLines(fd_Client, 2), "ERR Unknown request: 'HELLO'\nPONG\n");
+    net_sendAll(fd_Client, "hi\n");
+    EXPECT_EQ(net_readLines(fd_Client, 1), "BYE\n");
+
+    /* Then the server closes: recv() reports end of stream */
+    std::array<char, 16> arr_Buffer;
+    EXPECT_EQ(recv(fd_Client, arr_Buffer.data(), arr_Buffer.size(), 0), 0);
     close(fd_Client);
 }
 
-TEST_F(TcpServerTest, TooLongLineGetsErrorThenCloses) {
+// ---- Limits -------------------------------------------------------------------------------------
+
+TEST_F(NetRunningTest, TooMuchUnusedInputClosesTheClient) {
+    startWith(net_ignoreHandler);
     const int fd_Client = connectClient();
     ASSERT_NE(fd_Client, -1);
 
-    /* One "line" longer than the limit, with no newline */
-    const std::string sz_Huge(PWP_MAX_LINE_LENGTH + 1, 'A');
-    net_sendAll(fd_Client, sz_Huge);
-
-    EXPECT_EQ(net_readLines(fd_Client, 1), "ERR line too long\n");
+    /* 2 MB that the handler never uses: more than NET_MAX_READ_BUFFER (1 MB). net_sendAll() stops
+       early once NET has closed the connection */
+    net_sendAll(fd_Client, std::string(2 * 1024 * 1024, 'A'));
 
     std::array<char, 16> arr_Buffer;
-    const ssize_t        ssiz_Read = recv(fd_Client, arr_Buffer.data(), arr_Buffer.size(), 0);
-    EXPECT_LE(ssiz_Read, 0);
+    EXPECT_LE(recv(fd_Client, arr_Buffer.data(), arr_Buffer.size(), 0), 0);
     close(fd_Client);
 }
 
-/* Bug 6: blank lines get no reply at all */
-TEST_F(TcpServerTest, BlankLinesGetNoReply) {
+TEST_F(NetRunningTest, OversizedQueueIsRefused) {
+    startWith(net_hugeSendHandler);
     const int fd_Client = connectClient();
     ASSERT_NE(fd_Client, -1);
-    net_sendAll(fd_Client, "\n   \n\t\r\nPING\n");
-    EXPECT_EQ(net_readLines(fd_Client, 1), "PONG\n");
+    net_sendAll(fd_Client, "go\n");
+    EXPECT_EQ(net_readLines(fd_Client, 1), "REFUSED\n");  // no 'x' bytes before it
     close(fd_Client);
 }
 
-TEST_F(TcpServerTest, BigPipelinedRepliesAllArriveDespiteWriteLimit) {
+TEST_F(NetRunningTest, BigRepliesAllArriveDespiteWriteLimit) {
+    startWith(net_bigReplyHandler);
     const int fd_Client = connectClient();
     ASSERT_NE(fd_Client, -1);
 
-    /* 40 GETs of a 60 KB value produce ~2.4 MB of replies, more than NET_MAX_WRITE_BUFFER (1 MiB).
-       Send every request first and only then start reading */
-    const std::string sz_Value(60000, 'v');
-    const int         int_GetCount = 40;
-    std::string       sz_Requests  = "SET big " + sz_Value + "\n";
-    for (int int_I = 0; int_I < int_GetCount; ++int_I) {
-        sz_Requests += "GET big\n";
+    /* 40 big replies are ~2.4 MB, more than NET_MAX_WRITE_BUFFER. Send every line first and only
+       then start reading: input must wait for room instead of being refused */
+    const int   int_Count = 40;
+    std::string sz_Lines;
+    std::string sz_Expected;
+    for (int int_I = 0; int_I < int_Count; ++int_I) {
+        sz_Lines += "go\n";
+        sz_Expected += std::string(NET_TEST_BIG_REPLY, 'v') + "\n";
     }
-    net_sendAll(fd_Client, sz_Requests);
-
-    std::string sz_Expected = "OK\n";
-    for (int int_I = 0; int_I < int_GetCount; ++int_I) {
-        sz_Expected += "VALUE " + sz_Value + "\n";
-    }
-    EXPECT_EQ(net_readLines(fd_Client, int_GetCount + 1), sz_Expected);
+    net_sendAll(fd_Client, sz_Lines);
+    EXPECT_EQ(net_readLines(fd_Client, int_Count), sz_Expected);
     close(fd_Client);
 }
+
+// ---- Half-close ---------------------------------------------------------------------------------
 
 /* Bug 3: half-close */
-TEST_F(TcpServerTest, HalfClosedClientStillGetsAllReplies) {
+TEST_F(NetRunningTest, HalfClosedClientStillGetsAllReplies) {
+    startWith(net_lineEchoHandler);
     const int fd_Client = connectClient();
     ASSERT_NE(fd_Client, -1);
 
     /* Like `printf ... | nc -N`: send everything, then close only our sending direction */
-    net_sendAll(fd_Client, "PING\nSET a 1\nGET a\n");
+    net_sendAll(fd_Client, "a\nb\nc\n");
     shutdown(fd_Client, SHUT_WR);
-
-    EXPECT_EQ(net_readLines(fd_Client, 3), "PONG\nOK\nVALUE 1\n");
+    EXPECT_EQ(net_readLines(fd_Client, 3), "a\nb\nc\n");
     close(fd_Client);
 }
 
 /* Bug 3: half-close while replies are held back by the write-buffer limit */
-TEST_F(TcpServerTest, HalfClosedClientStillGetsAllBigReplies) {
+TEST_F(NetRunningTest, HalfClosedClientStillGetsAllBigReplies) {
+    startWith(net_bigReplyHandler);
     const int fd_Client = connectClient();
     ASSERT_NE(fd_Client, -1);
 
-    const std::string sz_Value(60000, 'v');
-    net_sendAll(fd_Client, "SET big " + sz_Value + "\n");
-    EXPECT_EQ(net_readLines(fd_Client, 1), "OK\n");
-
-    /* ~2.4 MB of replies are still pending when the client stops sending */
-    const int   int_GetCount = 40;
-    std::string sz_Requests;
-    for (int int_I = 0; int_I < int_GetCount; ++int_I) {
-        sz_Requests += "GET big\n";
-    }
-    net_sendAll(fd_Client, sz_Requests);
-    shutdown(fd_Client, SHUT_WR);
-
+    /* ~2.4 MB of replies are still waiting when the client stops sending */
+    const int   int_Count = 40;
+    std::string sz_Lines;
     std::string sz_Expected;
-    for (int int_I = 0; int_I < int_GetCount; ++int_I) {
-        sz_Expected += "VALUE " + sz_Value + "\n";
+    for (int int_I = 0; int_I < int_Count; ++int_I) {
+        sz_Lines += "go\n";
+        sz_Expected += std::string(NET_TEST_BIG_REPLY, 'v') + "\n";
     }
-    EXPECT_EQ(net_readLines(fd_Client, int_GetCount), sz_Expected);
+    net_sendAll(fd_Client, sz_Lines);
+    shutdown(fd_Client, SHUT_WR);
+    EXPECT_EQ(net_readLines(fd_Client, int_Count), sz_Expected);
     close(fd_Client);
 }
 
 /* Bug 3: after the replies, the server closes too (no leaked connection) */
-TEST_F(TcpServerTest, HalfClosedClientIsClosedAfterReplies) {
+TEST_F(NetRunningTest, HalfClosedClientIsClosedAfterReplies) {
+    startWith(net_lineEchoHandler);
     const int fd_Client = connectClient();
     ASSERT_NE(fd_Client, -1);
-    net_sendAll(fd_Client, "PING\n");
+    net_sendAll(fd_Client, "a\n");
     shutdown(fd_Client, SHUT_WR);
-
-    EXPECT_EQ(net_readLines(fd_Client, 1), "PONG\n");
+    EXPECT_EQ(net_readLines(fd_Client, 1), "a\n");
 
     /* After the last reply, the server closes its side too: recv() reports end of stream */
     std::array<char, 16> arr_Buffer;
-    const ssize_t        ssiz_Read = recv(fd_Client, arr_Buffer.data(), arr_Buffer.size(), 0);
-    EXPECT_EQ(ssiz_Read, 0);
+    EXPECT_EQ(recv(fd_Client, arr_Buffer.data(), arr_Buffer.size(), 0), 0);
     close(fd_Client);
 }
 
-// ---- NET front door -------------------------------------------------------------------------
+// ---- NET front door -----------------------------------------------------------------------------
 
-/* The front door uses process-wide state (the app server and NET's settings): reset both */
+/* The front door uses process-wide state: make sure no server is left behind */
 class NetFrontDoorTest : public ::testing::Test {
 protected:
-    void SetUp() override {
-        NET_SetPort(0);  // any free port, so tests never collide with a real server on 7379
-    }
     void TearDown() override {
-        NET_DeinitServer();  // before m_obj_store is destroyed
-        NET_SetPort(NET_DEFAULT_PORT);
+        NET_DeinitServer();
     }
-    applications::KvStore m_obj_store;
 };
 
 TEST_F(NetFrontDoorTest, RunBeforeInitIsNotInit) {
@@ -383,8 +433,17 @@ TEST_F(NetFrontDoorTest, StopAndDeinitWithoutServerAreHarmless) {
     EXPECT_EQ(NET_RunServer(), -P_ENOTINIT);
 }
 
+TEST_F(NetFrontDoorTest, CallsBeforeInitAreNotInit) {
+    std::string* ptr_InBuff = nullptr;
+    uint16_t     u16_Port   = 0;
+    EXPECT_EQ(NET_Receive(1, &ptr_InBuff), -P_ENOTINIT);
+    EXPECT_EQ(NET_Queue(1, "x"), -P_ENOTINIT);
+    EXPECT_EQ(NET_Close(1), -P_ENOTINIT);
+    EXPECT_EQ(NET_GetPort(&u16_Port), -P_ENOTINIT);
+}
+
 TEST_F(NetFrontDoorTest, InitRunStopDeinit) {
-    ASSERT_EQ(NET_Init(&m_obj_store), P_OK);
+    ASSERT_EQ(NET_Init(net_configOnPort(0), net_ignoreHandler), P_OK);
 
     std::thread thr_Server([] { EXPECT_EQ(NET_RunServer(), P_OK); });
     NET_StopServer();  // from another thread, as a signal handler would
@@ -395,24 +454,43 @@ TEST_F(NetFrontDoorTest, InitRunStopDeinit) {
 }
 
 TEST_F(NetFrontDoorTest, SecondInitIsAlready) {
-    ASSERT_EQ(NET_Init(&m_obj_store), P_OK);
-    EXPECT_EQ(NET_Init(&m_obj_store), -P_EALREADY);
+    ASSERT_EQ(NET_Init(net_configOnPort(0), net_ignoreHandler), P_OK);
+    EXPECT_EQ(NET_Init(net_configOnPort(0), net_ignoreHandler), -P_EALREADY);
 }
 
 TEST_F(NetFrontDoorTest, FailedInitKeepsNothingAndCanRetry) {
-    TcpServer obj_Blocker(net_configOnPort(0), m_obj_store);  // takes a port
+    TcpServer obj_Blocker(net_configOnPort(0));  // takes a port
     ASSERT_EQ(obj_Blocker.start(), P_OK);
 
-    NET_SetPort(obj_Blocker.port());
-    EXPECT_EQ(NET_Init(&m_obj_store), -P_EADDRINUSE);
+    EXPECT_EQ(NET_Init(net_configOnPort(obj_Blocker.port()), net_ignoreHandler), -P_EADDRINUSE);
     EXPECT_EQ(NET_RunServer(), -P_ENOTINIT);  // nothing was kept
 
-    NET_SetPort(0);
-    EXPECT_EQ(NET_Init(&m_obj_store), P_OK);  // retry works
+    EXPECT_EQ(NET_Init(net_configOnPort(0), net_ignoreHandler), P_OK);  // retry works
 }
 
-TEST_F(NetFrontDoorTest, NullStoreIsInvalid) {
-    EXPECT_EQ(NET_Init(nullptr), -P_EINVARG);
+TEST_F(NetFrontDoorTest, NullHandlerIsInvalid) {
+    EXPECT_EQ(NET_Init(net_configOnPort(0), nullptr), -P_EINVARG);
+    EXPECT_EQ(NET_RunServer(), -P_ENOTINIT);
+}
+
+TEST_F(NetFrontDoorTest, BadBindIpIsInvalid) {
+    NetServerConfig str_Config = net_configOnPort(0);
+    str_Config.sz_BindIp       = "not-an-ip";
+    EXPECT_EQ(NET_Init(str_Config, net_ignoreHandler), -P_EINVARG);
+}
+
+TEST_F(NetFrontDoorTest, UnknownConnectionIsInvalid) {
+    ASSERT_EQ(NET_Init(net_configOnPort(0), net_ignoreHandler), P_OK);
+    std::string* ptr_InBuff = nullptr;
+    EXPECT_EQ(NET_Receive(12345, &ptr_InBuff), -P_EINVARG);
+    EXPECT_EQ(NET_Queue(12345, "x"), -P_EINVARG);
+    EXPECT_EQ(NET_Close(12345), -P_EINVARG);
+}
+
+TEST_F(NetFrontDoorTest, NullOutParamsAreInvalid) {
+    ASSERT_EQ(NET_Init(net_configOnPort(0), net_ignoreHandler), P_OK);
+    EXPECT_EQ(NET_Receive(1, nullptr), -P_EINVARG);
+    EXPECT_EQ(NET_GetPort(nullptr), -P_EINVARG);
 }
 
 }  // namespace
