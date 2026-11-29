@@ -18,8 +18,8 @@
  ******************************************************************************
  */
 
-#ifndef PUMP_PDO_ORCHESTRATOR_HPP_
-#define PUMP_PDO_ORCHESTRATOR_HPP_
+#ifndef PUMPKIN_PDO_ORCHESTRATOR_HPP_
+#define PUMPKIN_PDO_ORCHESTRATOR_HPP_
 
 #include "applications/pump-app-eng/ENG_KvStore.hpp"
 #include "services/pump-srv-net/NET_TcpServer.hpp"
@@ -27,9 +27,9 @@
 namespace pumpkin::applications {
 
 /**
- * @brief Initialize the PDO with datastore which the requests would run against.
+ * @brief Gives PDO the store that requests run on.
  *
- * @param ptr_Store The datastore. It must outlive PDO_Deinit().
+ * @param ptr_Store The store. It must stay alive until PDO_Deinit() is called.
  *
  * @return P_OK; -P_EALREADY if PDO is already initialized; -P_EINVARG for a NULL store.
  */
@@ -54,4 +54,4 @@ void PDO_Deinit();
 
 }  // namespace pumpkin::applications
 
-#endif // PUMP_PDO_ORCHESTRATOR_HPP_
+#endif  // PUMPKIN_PDO_ORCHESTRATOR_HPP_

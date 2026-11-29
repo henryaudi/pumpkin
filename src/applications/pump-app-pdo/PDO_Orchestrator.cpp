@@ -107,8 +107,13 @@ int PDO_Init(KvStore* ptr_Store) {
 
 void PDO_OnReceive(services::NetConnId_t u64_ConnId) {
     std::string* ptr_InBuff = nullptr;
-    if (pdo_ptr_store == nullptr || services::NET_Receive(u64_ConnId, &ptr_InBuff) < 0) {
-        LOG_ERR("client %" PRIu64 ": PDO can't handle input, closing", u64_ConnId);
+    if (pdo_ptr_store == nullptr) {
+        LOG_ERR("client %" PRIu64 ": PDO is not initialized, closing", u64_ConnId);
+        services::NET_Close(u64_ConnId);
+        return;
+    }
+    if (services::NET_Receive(u64_ConnId, &ptr_InBuff) < 0) {
+        LOG_ERR("client %" PRIu64 ": no input buffer, closing", u64_ConnId);
         services::NET_Close(u64_ConnId);
         return;
     }
@@ -119,7 +124,7 @@ void PDO_OnReceive(services::NetConnId_t u64_ConnId) {
         if (ptr_InBuff->size() > services::PWP_MAX_LINE_LENGTH) {
             pdo_rejectLongLine(u64_ConnId);
         }
-        return;  // wait for more bytes if line is not too long
+        return;  // not a full line yet: wait for more bytes
     }
 
     if (opt_Line->find_first_not_of(services::PWP_WHITESPACE) == std::string::npos) {
