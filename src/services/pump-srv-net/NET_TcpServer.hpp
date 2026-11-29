@@ -48,8 +48,8 @@ public:
     explicit TcpServer(const NetServerConfig& str_NetConfig);
 
     /**
-     * @brief Closes the listening socket and all client connections (the new OOP style enables
-     *        delegating resource destruction by objects themselves).
+     * @brief Closes the listening socket and all client connections (each TcpSocket closes its
+     *        own fd).
      */
     ~TcpServer() = default;
 
@@ -86,14 +86,14 @@ public:
      *        what it uses (e.g. one complete request) and leaves the rest for later.
      *
      * @param u64_ConnId The connection.
-     * @param ptr_Buff   Receives a pointer to those bytes. Only valid until the handler returns.
+     * @param ptr_InBuff Receives a pointer to those bytes. Only valid until the handler returns.
      *
      * @return P_OK; -P_EINVARG for a NULL pointer or a connection that no longer exists.
      */
     int receive(NetConnId_t u64_ConnId, std::string** ptr_InBuff);
 
     /**
-     * @brief Queues bytes for a client;
+     * @brief Queues bytes for a client. run() sends them on its next round.
      *
      * @param u64_ConnId The connection.
      * @param sz_Data    The bytes to queue.

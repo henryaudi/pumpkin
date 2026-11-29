@@ -101,7 +101,7 @@ int TcpServer::run(NetReceiveHandler_t fn_OnReceive) {
             int               int_Events     = 0;
 
             /* Ask poll() to tell us when the client sends more, unless it's closing or its unsent
-             * replies are above the NET_WRITE_HIGH_WATER */
+               replies are at or above NET_WRITE_HIGH_WATER */
             if (!str_Connection.bol_PeerClosed && !str_Connection.bol_CloseAfterWrite &&
                 str_Connection.sz_WriteBuffer.size() < NET_WRITE_HIGH_WATER) {
                 int_Events |= POLLIN;
@@ -170,7 +170,7 @@ int TcpServer::run(NetReceiveHandler_t fn_OnReceive) {
             }
 
             /* 3. Handle: give the input to the handler; its replies go through queue() and are sent
-             * by step 1 of the next round */
+               by step 1 of the next round */
             if (bol_KeepOpen) {
                 handleInput(u64_ConnId, str_Connection);
             }
@@ -315,7 +315,7 @@ int TcpServer::openListenSocket() {
 }
 
 void TcpServer::acceptConnections() {
-    /* Several clients may be waiting to connect, accept til there are none left */
+    /* Several clients may be waiting to connect: accept until none are left */
     while (true) {
         TcpSocket obj_Sock;
         const int int_Ret = m_obj_listen.accept(&obj_Sock);
