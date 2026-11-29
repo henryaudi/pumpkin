@@ -158,7 +158,7 @@ public:
     int fd() const;
 
 private:
-    int m_fd_socket = -1;  // owned file descriptor, -1 when not open
+    int m_fd_socket = -1;  // -1 when not open
 
     /**
      * @brief Takes ownership of an fd that is already open (used by accept()).

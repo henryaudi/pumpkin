@@ -4,8 +4,8 @@
  * @author  Shangjie Zheng
  * @brief   Entry point of the pumpkin-server executable.
  *          This file provides:
- *           + main(): starts the server (currently a placeholder that prints
- *           +   the program name)
+ *           + main(): initializes each module, serves clients until Ctrl+C or
+ *             `kill`, then shuts the modules down in reverse order
  ******************************************************************************
  * @attention
  *
@@ -25,6 +25,7 @@
 #include <string>
 
 #include "applications/pump-app-eng/ENG_KvStore.hpp"
+#include "applications/pump-app-pdo/PDO_Orchestrator.hpp"
 #include "common/pump-cmn-log/LOG_Logger.hpp"
 #include "common/pump-cmn-stat/STAT_Status.hpp"
 #include "services/pump-srv-cms/CMS_Manager.hpp"
@@ -54,7 +55,13 @@ int main(int argc, char* argv[]) {
     if (pumpkin::services::CMS_Init(argc, argv) < 0) {
         return EXIT_FAILURE;
     }
-    if (pumpkin::services::NET_Init(&obj_Store) < 0) {
+    /* Initialize PDO before NET: NET calls PDO_OnReceive() as soon as a client sends bytes */
+    if (pumpkin::applications::PDO_Init(&obj_Store) < 0) {
+        return EXIT_FAILURE;
+    }
+    if (pumpkin::services::NET_Init(pumpkin::services::NET_GetServerConfig(),
+                                    pumpkin::applications::PDO_OnReceive) < 0) {
+        pumpkin::applications::PDO_Deinit();
         return EXIT_FAILURE;
     }
 
@@ -63,9 +70,10 @@ int main(int argc, char* argv[]) {
 
     const int int_Ret = pumpkin::services::NET_RunServer();
 
-    /* Run server out of scope */
+    /* Shutdown sequence: reverse order of initialization */
     LOG_INF("shutting down");
     pumpkin::services::NET_DeinitServer();
+    pumpkin::applications::PDO_Deinit();
 
     return (int_Ret == P_OK) ? EXIT_SUCCESS : EXIT_FAILURE;
 }

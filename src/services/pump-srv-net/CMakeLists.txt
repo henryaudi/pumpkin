@@ -7,11 +7,7 @@ add_library(pump::srv-net ALIAS pump-srv-net)
 
 target_include_directories(pump-srv-net PUBLIC ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(pump-srv-net
-    PUBLIC
-        pump::app-eng
     PRIVATE
         pump::cmn-log
         pump::cmn-stat
-        pump::srv-cde
-        pump::srv-pwp
         pumpkin::warnings)
