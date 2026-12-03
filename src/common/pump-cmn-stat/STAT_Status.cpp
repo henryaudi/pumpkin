@@ -48,6 +48,10 @@ const char* STAT_ToString(int int_Status) {
             return "connection reset by peer";
         case P_EPIPE:
             return "connection closed by peer";
+        case P_ETIMEDOUT:
+            return "timed out";
+        case P_ECLOSED:
+            return "end of stream";
         default:
             return "unknown status";
     }
@@ -72,6 +76,8 @@ int STAT_MapErrno(int int_Errno) {
             return P_ECONNRESET;
         case EPIPE:
             return P_EPIPE;
+        case ETIMEDOUT:
+            return P_ETIMEDOUT;
         default:
             return P_EIO;  // every other system error
     }
