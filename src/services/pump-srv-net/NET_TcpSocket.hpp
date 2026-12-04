@@ -104,14 +104,26 @@ public:
     int accept(TcpSocket* ptr_Client);
 
     /**
-     * @brief Connects to a server. Blocking unless setNonBlocking() was called.
+     * @brief Connects to a server.
+     *
+     * @details On a blocking socket it returns once connected. On a non-blocking socket it only
+     *          starts connecting: wait until the socket is writable (poll() with POLLOUT), then
+     *          call connectResult().
      *
      * @param sz_Ip    IPv4 address in dotted form (e.g., "127.0.0.1").
      * @param u16_Port Port to connect to.
      *
-     * @return P_OK; -P_EINVARG for an invalid address; a negative P_E* code if connect() failed.
+     * @return P_OK (connected, or started on a non-blocking socket); -P_EINVARG for an invalid
+     *         address; a negative P_E* code if connect() failed.
      */
     int connect(const char* sz_Ip, uint16_t u16_Port);
+
+    /**
+     * @brief Gets the result of a non-blocking connect(), once the socket is writable.
+     *
+     * @return P_OK if connected; a negative P_E* code if connecting failed (e.g. nobody listening).
+     */
+    int connectResult() const;
 
     /**
      * @brief Receives up to siz_Capacity bytes.

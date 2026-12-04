@@ -180,10 +180,27 @@ int TcpSocket::connect(const char* sz_Ip, uint16_t u16_Port) {
     /* Connect to the address */
     if (::connect(m_fd_socket, reinterpret_cast<sockaddr*>(&str_Address), sizeof(str_Address)) <
         0) {
+        if (errno == EINPROGRESS) {
+            return P_OK;  // Non-blocking connect in progress, see connectResult().
+        }
         return -STAT_MapErrno(errno);
     }
 
     return P_OK;
+}
+
+int TcpSocket::connectResult() const {
+    if (!isOpen()) {
+        return -P_ENOTINIT;
+    }
+
+    int int_Error = 0;
+    socklen_t u32_Len = sizeof(int_Error);
+    if (getsockopt(m_fd_socket, SOL_SOCKET, SO_ERROR, &int_Error, &u32_Len) < 0) {
+        return -STAT_MapErrno(errno);
+    }
+
+    return (int_Error == 0) ? P_OK : -STAT_MapErrno(int_Error);
 }
 
 int TcpSocket::recv(char* ptr_Dest, size_t siz_Capacity, size_t* ptr_Received,
