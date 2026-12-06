@@ -26,6 +26,7 @@
 
 #include "services/pump-srv-net/NET_ServerConfig.hpp"
 #include "services/pump-srv-net/NET_TcpSocket.hpp"
+#include "services/pump-srv-net/NET_Transport.hpp"
 
 namespace pumpkin::services {
 
@@ -38,7 +39,7 @@ struct NetClientConfig {
     uint32_t    u32_TimeoutMs = NET_CLIENT_TIMEOUT_MS;
 };
 
-class TcpClient {
+class TcpClient : public NetTransport {
 public:
     /**
      * @brief Construct a client. Nothing is opened until connect() is called.
@@ -50,7 +51,7 @@ public:
     /**
      * @brief Closes the connection, if open.
      */
-    ~TcpClient() = default;
+    ~TcpClient() override = default;
 
     TcpClient(const TcpClient&)            = delete;
     TcpClient& operator=(const TcpClient&) = delete;
@@ -63,7 +64,7 @@ public:
      *         -P_ETIMEDOUT if the server didn't answer in time; another negative P_E* code if
      *         connecting failed (e.g. nobody listening).
      */
-    int connect();
+    int connect() override;
 
     /**
      * @brief Sends all of the bytes, waiting for room in the socket when needed.
@@ -74,7 +75,7 @@ public:
      *         socket had no room for longer than the timeout; another negative P_E* code if
      *         send() failed. On failure some bytes may already be sent: close() the client.
      */
-    int send(const std::string& sz_Data);
+    int send(const std::string& sz_Data) override;
 
     /**
      * @brief Waits for new bytes from the server and adds them to the read buffer. Check the
@@ -86,8 +87,7 @@ public:
      *         closed, but the bytes already received stay in the buffer); another negative P_E*
      *         code if recv() failed.
      */
-
-    int read();
+    int read() override;
 
     /**
      * @brief Gives the bytes received that nobody has used yet. The caller removes what it uses
@@ -98,19 +98,19 @@ public:
      *
      * @return P_OK; -P_EINVARG for a NULL pointer.
      */
-    int receive(std::string** ptr_InBuff);
+    int receive(std::string** ptr_InBuff) override;
 
     /**
      * @brief Closes the connection and drops unused bytes. Harmless if not connected.
      */
-    void close();
+    void close() override;
 
     /**
      * @brief Tells whether the client is connected.
      *
      * @return true after a successful connect(), until close() or -P_ECLOSED.
      */
-    bool isConnected() const;
+    bool isConnected() const override;
 
 private:
     int openConnection();
