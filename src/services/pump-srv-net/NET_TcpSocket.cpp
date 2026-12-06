@@ -194,9 +194,9 @@ int TcpSocket::connectResult() const {
         return -P_ENOTINIT;
     }
 
-    int int_Error = 0;
-    socklen_t u32_Len = sizeof(int_Error);
-    if (getsockopt(m_fd_socket, SOL_SOCKET, SO_ERROR, &int_Error, &u32_Len) < 0) {
+    int       int_Error = 0;
+    socklen_t u32_Len   = sizeof(int_Error);
+    if (::getsockopt(m_fd_socket, SOL_SOCKET, SO_ERROR, &int_Error, &u32_Len) < 0) {
         return -STAT_MapErrno(errno);
     }
 
