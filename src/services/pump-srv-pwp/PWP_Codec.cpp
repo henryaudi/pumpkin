@@ -212,6 +212,89 @@ std::string PWP_EncodeReply(const PwpReply& str_Reply) {
     return "ERR internal error\n";
 }
 
+int PWP_EncodeRequest(const PwpRequest& str_Request, std::string* ptr_Line) {
+    if (ptr_Line == nullptr) {
+        return -P_EINVARG;
+    }
+
+    std::string sz_Line;
+    switch (str_Request.enm_Opcode) {
+        case PwpOpcode::OP_PING:
+            sz_Line = "PING";
+            break;
+        case PwpOpcode::OP_GET:
+            sz_Line = "GET";
+            break;
+        case PwpOpcode::OP_SET:
+            sz_Line = "SET";
+            break;
+        case PwpOpcode::OP_DEL:
+            sz_Line = "DEL";
+            break;
+        default:
+            return -P_EINVARG;
+    }
+
+    for (const std::string& sz_Arg : str_Request.vec_Args) {
+        /* A space would split the argument in two; a "\n" would start a second request */
+        if (sz_Arg.empty() || sz_Arg.find_first_of(PWP_WHITESPACE) != std::string::npos ||
+            sz_Arg.find('\n') != std::string::npos) {
+            return -P_EINVARG;
+        }
+        sz_Line += ' ';
+        sz_Line += sz_Arg;
+    }
+
+    if (sz_Line.size() > PWP_MAX_LINE_LENGTH) {
+        return -P_ERANGE;
+    }
+
+    sz_Line += '\n';
+    *ptr_Line = std::move(sz_Line);
+    return P_OK;
+}
+
+int PWP_ParseReplyLine(const std::string& sz_Line, PwpReply* ptr_Reply) {
+    if (ptr_Reply == nullptr) {
+        return -P_EINVARG;
+    }
+
+    /* Decrypt the line of string */
+    const size_t      siz_SpaceIdx = sz_Line.find(' ');
+    const std::string sz_OpType    = sz_Line.substr(0, siz_SpaceIdx);
+    const std::string sz_Payload =
+        (siz_SpaceIdx == std::string::npos) ? "" : sz_Line.substr(siz_SpaceIdx + 1);
+
+    PwpReply str_Reply;
+    if (sz_OpType == "OK") {
+        str_Reply.enm_Type = PwpReplyType::RPL_OK;
+    } else if (sz_OpType == "PONG") {
+        str_Reply.enm_Type = PwpReplyType::RPL_PONG;
+    } else if (sz_OpType == "NIL") {
+        str_Reply.enm_Type = PwpReplyType::RPL_NIL;
+    } else if (sz_OpType == "VALUE") {
+        str_Reply.enm_Type = PwpReplyType::RPL_VALUE;
+    } else if (sz_OpType == "INT") {
+        char* ptr_End = nullptr;
+        errno = 0;
+        const long long s64_Value = std::strtoll(sz_Payload.c_str(), &ptr_End, 10);
+        if (sz_Payload.empty() || *ptr_End != '\0' || errno == ERANGE) {
+            return -P_EINVARG;  // not a number
+        }
+        str_Reply.enm_Type = PwpReplyType::RPL_INTEGER;
+        str_Reply.s64_Integer = static_cast<int64_t>(s64_Value);
+    } else if (sz_OpType == "ERR") {
+        str_Reply.enm_Type   = PwpReplyType::RPL_ERROR;
+        str_Reply.u8_Status  = static_cast<uint8_t>(P_EIO);  // text carries no status code
+        str_Reply.sz_Payload = sz_Payload;
+    } else {
+        return -P_EINVARG;
+    }
+
+    *ptr_Reply = std::move(str_Reply);
+    return P_OK;
+}
+
 int PWP_EncodeRequestFrame(const PwpRequest& str_Request, uint8_t* ptr_Dst, size_t siz_Capacity) {
     if (str_Request.vec_Args.size() > std::numeric_limits<uint16_t>::max()) {
         LOG_WRN("request %u: %zu arguments, more than the 16-bit count allows",
