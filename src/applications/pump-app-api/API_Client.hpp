@@ -43,6 +43,13 @@ public:
     virtual int execute(const services::PwpRequest& str_Request, services::PwpReply* ptr_Reply) = 0;
 
     /**
+     * @brief Checks that the server answers.
+     *
+     * @return P_OK; a negative P_E* code from execute(), or from the server's error reply.
+     */
+    int ping();
+
+    /**
      * @brief Reads the value of a key.
      *
      * @param sz_Key    The key.
