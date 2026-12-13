@@ -95,4 +95,41 @@ int ApiClient::get(const std::string& sz_Key, std::string* ptr_Value, bool* ptr_
     return P_OK;
 }
 
+int ApiClient::set(const std::string& sz_Key, const std::string& sz_Value) {
+    services::PwpRequest str_Request{.enm_Opcode = services::PwpOpcode::OP_SET,
+                                     .vec_Args   = {sz_Key, sz_Value}};
+
+    services::PwpReply str_Reply;
+    const int          int_Ret = execute(str_Request, &str_Reply);
+    if (int_Ret < 0) {
+        return int_Ret;
+    }
+    if (str_Reply.enm_Type != services::PwpReplyType::RPL_OK) {
+        return api_statusOf(str_Reply);
+    }
+
+    return P_OK;
+}
+
+int ApiClient::del(const std::string& sz_Key, bool* ptr_Deleted) {
+    if (ptr_Deleted == nullptr) {
+        return -P_EINVARG;
+    }
+    *ptr_Deleted = false;
+
+    services::PwpRequest str_Request{.enm_Opcode = services::PwpOpcode::OP_DEL,
+                                     .vec_Args   = {sz_Key}};
+    services::PwpReply   str_Reply;
+    const int            int_Ret = execute(str_Request, &str_Reply);
+    if (int_Ret < 0) {
+        return int_Ret;
+    }
+    if (str_Reply.enm_Type != services::PwpReplyType::RPL_INTEGER) {
+        return api_statusOf(str_Reply);
+    }
+
+    *ptr_Deleted = (str_Reply.s64_Integer != 0);
+    return P_OK;
+}
+
 }  // namespace pumpkin::applications
