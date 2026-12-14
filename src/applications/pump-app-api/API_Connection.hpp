@@ -77,6 +77,9 @@ public:
      *         negative P_E* code if the connection failed (it is closed then).
      */
     int execute(const services::PwpRequest& str_Request, services::PwpReply* ptr_Reply) override;
+
+private:
+    services::NetTransport* m_ptr_transport;
 };
 
 }  // namespace pumpkin::applications
