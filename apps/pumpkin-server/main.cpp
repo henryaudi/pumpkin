@@ -52,10 +52,10 @@ int main(int argc, char* argv[]) {
     pumpkin::applications::KvStore obj_Store;
 
     LOG_Init("info");
+    
     if (pumpkin::services::CMS_Init(argc, argv) < 0) {
         return EXIT_FAILURE;
     }
-    /* Initialize PDO before NET: NET calls PDO_OnReceive() as soon as a client sends bytes */
     if (pumpkin::applications::PDO_Init(&obj_Store) < 0) {
         return EXIT_FAILURE;
     }
