@@ -20,6 +20,8 @@
 #include "services/pump-srv-pwp/PWP_Codec.hpp"
 
 #include <cctype>
+#include <cerrno>
+#include <cstdlib>
 #include <cstring>
 #include <limits>
 #include <string>
@@ -273,15 +275,16 @@ int PWP_ParseReplyLine(const std::string& sz_Line, PwpReply* ptr_Reply) {
     } else if (sz_OpType == "NIL") {
         str_Reply.enm_Type = PwpReplyType::RPL_NIL;
     } else if (sz_OpType == "VALUE") {
-        str_Reply.enm_Type = PwpReplyType::RPL_VALUE;
+        str_Reply.enm_Type   = PwpReplyType::RPL_VALUE;
+        str_Reply.sz_Payload = sz_Payload;
     } else if (sz_OpType == "INT") {
-        char* ptr_End = nullptr;
-        errno = 0;
+        char* ptr_End             = nullptr;
+        errno                     = 0;
         const long long s64_Value = std::strtoll(sz_Payload.c_str(), &ptr_End, 10);
         if (sz_Payload.empty() || *ptr_End != '\0' || errno == ERANGE) {
             return -P_EINVARG;  // not a number
         }
-        str_Reply.enm_Type = PwpReplyType::RPL_INTEGER;
+        str_Reply.enm_Type    = PwpReplyType::RPL_INTEGER;
         str_Reply.s64_Integer = static_cast<int64_t>(s64_Value);
     } else if (sz_OpType == "ERR") {
         str_Reply.enm_Type   = PwpReplyType::RPL_ERROR;
