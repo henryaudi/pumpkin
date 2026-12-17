@@ -261,8 +261,9 @@ int main(int argc, char* argv[]) {
     /* Turn the color on in the terminal */
     cli_bol_Color = pumpkin::apps::APP_UseColor(STDOUT_FILENO);
 
-    pumpkin::services::NetClientConfig   str_Config{.sz_ServerIp = str_Options.sz_HostIp,
-                                                    .u16_Port    = str_Options.u16_ClientPort};
+    pumpkin::services::NetClientConfig str_Config;
+    str_Config.sz_ServerIp = str_Options.sz_HostIp;
+    str_Config.u16_Port    = str_Options.u16_ClientPort;
     pumpkin::applications::ApiConnection obj_Client(str_Config);
     const std::string                    sz_Address =
         str_Options.sz_HostIp + ":" + std::to_string(str_Options.u16_ClientPort);

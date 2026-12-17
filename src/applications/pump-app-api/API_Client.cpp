@@ -55,9 +55,10 @@ int api_statusOf(const services::PwpReply& str_Reply) {
 // GLOBAL SCOPE
 // ================================================================================================
 int ApiClient::ping() {
-    services::PwpRequest str_Request{.enm_Opcode = services::PwpOpcode::OP_PING};
-    services::PwpReply   str_Reply;
-    const int            int_Ret = execute(str_Request, &str_Reply);
+    services::PwpRequest str_Request;
+    str_Request.enm_Opcode = services::PwpOpcode::OP_PING;
+    services::PwpReply str_Reply;
+    const int          int_Ret = execute(str_Request, &str_Reply);
 
     if (int_Ret < 0) {
         return int_Ret;
