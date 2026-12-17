@@ -7,6 +7,7 @@
  *           + PWP_ExtractLine: splitting received bytes into lines
  *           + PWP_ParseLine: valid and invalid requests
  *           + PWP_EncodeReply: the text of every reply type
+ *           + PWP_EncodeRequest / PWP_ParseReplyLine: the client side of the text protocol
  *           + Request frames: encoding against the spec bytes, size queries, decoding partial,
  *             several and broken frames
  *           + Reply frames: every reply type, error status in the payload, malformed replies
@@ -163,6 +164,186 @@ TEST(EncodeReply, EncodesEveryReplyType) {
     EXPECT_EQ(PWP_EncodeReply(PwpReply{PwpReplyType::RPL_NIL, 0, 0, "", 0}), "NIL\n");
     EXPECT_EQ(PWP_EncodeReply(PwpReply{PwpReplyType::RPL_INTEGER, 0, 0, "", 1}), "INT 1\n");
     EXPECT_EQ(PWP_EncodeReply(PwpReply{PwpReplyType::RPL_ERROR, 3, 0, "bad", 0}), "ERR bad\n");
+}
+
+// ---- Client side: PWP_EncodeRequest / PWP_ParseReplyLine ----------------------------------------
+
+/**
+ * @brief Builds a request with request id 0, as the text protocol uses.
+ */
+PwpRequest pwp_makeRequest(PwpOpcode enm_Opcode, const std::vector<std::string>& vec_Args) {
+    PwpRequest str_Request;
+    str_Request.enm_Opcode = enm_Opcode;
+    str_Request.vec_Args   = vec_Args;
+    return str_Request;
+}
+
+TEST(EncodeRequest, EncodesEveryOpcode) {
+    std::string sz_Line;
+    ASSERT_EQ(PWP_EncodeRequest(pwp_makeRequest(PwpOpcode::OP_PING, {}), &sz_Line), P_OK);
+    EXPECT_EQ(sz_Line, "PING\n");
+    ASSERT_EQ(PWP_EncodeRequest(pwp_makeRequest(PwpOpcode::OP_GET, {"name"}), &sz_Line), P_OK);
+    EXPECT_EQ(sz_Line, "GET name\n");
+    ASSERT_EQ(PWP_EncodeRequest(pwp_makeRequest(PwpOpcode::OP_SET, {"name", "pumpkin"}), &sz_Line),
+              P_OK);
+    EXPECT_EQ(sz_Line, "SET name pumpkin\n");
+    ASSERT_EQ(PWP_EncodeRequest(pwp_makeRequest(PwpOpcode::OP_DEL, {"name"}), &sz_Line), P_OK);
+    EXPECT_EQ(sz_Line, "DEL name\n");
+}
+
+/* The encoder doesn't check argument counts: CDE on the server does */
+TEST(EncodeRequest, ArgumentCountsAreNotCheckedHere) {
+    std::string sz_Line;
+    ASSERT_EQ(PWP_EncodeRequest(pwp_makeRequest(PwpOpcode::OP_GET, {"a", "b"}), &sz_Line), P_OK);
+    EXPECT_EQ(sz_Line, "GET a b\n");
+}
+
+TEST(EncodeRequest, EncodedLineParsesBackToTheSameRequest) {
+    const PwpRequest str_Request =
+        pwp_makeRequest(PwpOpcode::OP_SET, {"person/name/01", "jack", "k2", "v2"});
+    std::string sz_Wire;
+    ASSERT_EQ(PWP_EncodeRequest(str_Request, &sz_Wire), P_OK);
+
+    /* The server side: take the line out, then parse it */
+    const std::optional<std::string> opt_Line = PWP_ExtractLine(sz_Wire);
+    ASSERT_TRUE(opt_Line.has_value());
+    EXPECT_TRUE(sz_Wire.empty());  // exactly one line, nothing after it
+
+    const PWP_ParsedRequest str_Parsed = PWP_ParseLine(opt_Line.value());
+    ASSERT_TRUE(str_Parsed.opt_Request.has_value());
+    EXPECT_EQ(str_Parsed.opt_Request.value().enm_Opcode, str_Request.enm_Opcode);
+    EXPECT_EQ(str_Parsed.opt_Request.value().vec_Args, str_Request.vec_Args);
+}
+
+TEST(EncodeRequest, NullOutputIsInvalid) {
+    EXPECT_EQ(PWP_EncodeRequest(pwp_makeRequest(PwpOpcode::OP_PING, {}), nullptr), -P_EINVARG);
+}
+
+TEST(EncodeRequest, UnknownOpcodeIsInvalid) {
+    std::string sz_Line = "untouched";
+    EXPECT_EQ(PWP_EncodeRequest(pwp_makeRequest(PwpOpcode::OP_INVALID, {}), &sz_Line), -P_EINVARG);
+    EXPECT_EQ(sz_Line, "untouched");
+}
+
+/* An argument with a separator would arrive as two; one with "\n" would start a second request */
+TEST(EncodeRequest, ArgumentsThatCantBeSentAsTextAreInvalid) {
+    const std::vector<std::string> vec_BadArgs = {"", "my key", "a\tb", "a\rb", "a\nb"};
+    for (const std::string& sz_Bad : vec_BadArgs) {
+        std::string sz_Line = "untouched";
+        EXPECT_EQ(PWP_EncodeRequest(pwp_makeRequest(PwpOpcode::OP_GET, {sz_Bad}), &sz_Line),
+                  -P_EINVARG)
+            << "argument: '" << sz_Bad << "'";
+        EXPECT_EQ(sz_Line, "untouched");
+    }
+}
+
+TEST(EncodeRequest, LineLengthLimit) {
+    /* "GET " + key is exactly PWP_MAX_LINE_LENGTH long (the "\n" is not counted) */
+    const std::string sz_MaxKey(PWP_MAX_LINE_LENGTH - 4, 'k');
+    std::string       sz_Line;
+    ASSERT_EQ(PWP_EncodeRequest(pwp_makeRequest(PwpOpcode::OP_GET, {sz_MaxKey}), &sz_Line), P_OK);
+    EXPECT_EQ(sz_Line.size(), PWP_MAX_LINE_LENGTH + 1);
+
+    /* One byte more is too long */
+    sz_Line = "untouched";
+    EXPECT_EQ(PWP_EncodeRequest(pwp_makeRequest(PwpOpcode::OP_GET, {sz_MaxKey + "k"}), &sz_Line),
+              -P_ERANGE);
+    EXPECT_EQ(sz_Line, "untouched");
+}
+
+TEST(ParseReplyLine, ParsesEveryReplyType) {
+    PwpReply str_Reply;
+
+    ASSERT_EQ(PWP_ParseReplyLine("OK", &str_Reply), P_OK);
+    EXPECT_EQ(str_Reply.enm_Type, PwpReplyType::RPL_OK);
+
+    ASSERT_EQ(PWP_ParseReplyLine("PONG", &str_Reply), P_OK);
+    EXPECT_EQ(str_Reply.enm_Type, PwpReplyType::RPL_PONG);
+
+    ASSERT_EQ(PWP_ParseReplyLine("NIL", &str_Reply), P_OK);
+    EXPECT_EQ(str_Reply.enm_Type, PwpReplyType::RPL_NIL);
+
+    ASSERT_EQ(PWP_ParseReplyLine("VALUE pumpkin", &str_Reply), P_OK);
+    EXPECT_EQ(str_Reply.enm_Type, PwpReplyType::RPL_VALUE);
+    EXPECT_EQ(str_Reply.sz_Payload, "pumpkin");
+
+    ASSERT_EQ(PWP_ParseReplyLine("INT 1", &str_Reply), P_OK);
+    EXPECT_EQ(str_Reply.enm_Type, PwpReplyType::RPL_INTEGER);
+    EXPECT_EQ(str_Reply.s64_Integer, 1);
+
+    ASSERT_EQ(PWP_ParseReplyLine("ERR key too long", &str_Reply), P_OK);
+    EXPECT_EQ(str_Reply.enm_Type, PwpReplyType::RPL_ERROR);
+    EXPECT_EQ(str_Reply.sz_Payload, "key too long");
+}
+
+/* Text has no place for a status code, so every text error reads as P_EIO */
+TEST(ParseReplyLine, TextErrorHasGenericStatus) {
+    PwpReply str_Reply;
+    ASSERT_EQ(PWP_ParseReplyLine("ERR Unknown request: 'HELLO'", &str_Reply), P_OK);
+    EXPECT_EQ(str_Reply.u8_Status, static_cast<uint8_t>(P_EIO));
+}
+
+/* Everything after the first space is the value, spaces included */
+TEST(ParseReplyLine, ValueKeepsEverythingAfterTheFirstSpace) {
+    PwpReply str_Reply;
+    ASSERT_EQ(PWP_ParseReplyLine("VALUE a b  c", &str_Reply), P_OK);
+    EXPECT_EQ(str_Reply.sz_Payload, "a b  c");
+}
+
+TEST(ParseReplyLine, IntegerKeepsAll64Bits) {
+    PwpReply str_Reply;
+    ASSERT_EQ(PWP_ParseReplyLine("INT -7", &str_Reply), P_OK);
+    EXPECT_EQ(str_Reply.s64_Integer, -7);
+    ASSERT_EQ(PWP_ParseReplyLine("INT 9223372036854775807", &str_Reply), P_OK);
+    EXPECT_EQ(str_Reply.s64_Integer, INT64_MAX);
+}
+
+TEST(ParseReplyLine, BadIntegersAreInvalid) {
+    const std::vector<std::string> vec_BadLines = {"INT", "INT ", "INT abc", "INT 12x",
+                                                   "INT 9223372036854775808"};
+    for (const std::string& sz_Bad : vec_BadLines) {
+        PwpReply str_Reply;
+        EXPECT_EQ(PWP_ParseReplyLine(sz_Bad, &str_Reply), -P_EINVARG) << "line: '" << sz_Bad << "'";
+    }
+}
+
+/* Replies come only from our server, always in the exact form: anything else is a broken stream */
+TEST(ParseReplyLine, AnythingElseIsInvalid) {
+    const std::vector<std::string> vec_BadLines = {"", " OK", "ok", "HELLO", "OK!"};
+    for (const std::string& sz_Bad : vec_BadLines) {
+        PwpReply str_Reply;
+        str_Reply.sz_Payload = "untouched";
+        EXPECT_EQ(PWP_ParseReplyLine(sz_Bad, &str_Reply), -P_EINVARG) << "line: '" << sz_Bad << "'";
+        EXPECT_EQ(str_Reply.sz_Payload, "untouched");
+    }
+}
+
+TEST(ParseReplyLine, NullOutputIsInvalid) {
+    EXPECT_EQ(PWP_ParseReplyLine("OK", nullptr), -P_EINVARG);
+}
+
+/* Whatever the server encodes, the client parses back to the same reply */
+TEST(ParseReplyLine, EveryEncodedReplyParsesBack) {
+    const std::vector<PwpReply> vec_Replies = {
+        PwpReply{PwpReplyType::RPL_OK, 0, 0, "", 0},
+        PwpReply{PwpReplyType::RPL_PONG, 0, 0, "", 0},
+        PwpReply{PwpReplyType::RPL_VALUE, 0, 0, "pumpkin", 0},
+        PwpReply{PwpReplyType::RPL_NIL, 0, 0, "", 0},
+        PwpReply{PwpReplyType::RPL_INTEGER, 0, 0, "", -42},
+        PwpReply{PwpReplyType::RPL_ERROR, static_cast<uint8_t>(P_EIO), 0, "bad request", 0},
+    };
+    for (const PwpReply& str_Sent : vec_Replies) {
+        std::string                      sz_Wire  = PWP_EncodeReply(str_Sent);
+        const std::optional<std::string> opt_Line = PWP_ExtractLine(sz_Wire);
+        ASSERT_TRUE(opt_Line.has_value());
+
+        PwpReply str_Received;
+        ASSERT_EQ(PWP_ParseReplyLine(opt_Line.value(), &str_Received), P_OK);
+        EXPECT_EQ(str_Received.enm_Type, str_Sent.enm_Type);
+        EXPECT_EQ(str_Received.sz_Payload, str_Sent.sz_Payload);
+        EXPECT_EQ(str_Received.s64_Integer, str_Sent.s64_Integer);
+        EXPECT_EQ(str_Received.u8_Status, str_Sent.u8_Status);
+    }
 }
 
 // ================================================================================================

@@ -60,7 +60,8 @@ gtest_discover_tests(pump-srv-cde-tests)
 add_executable(pump-srv-net-tests
     services/pump-srv-net/NET_ServerConfigTest.cpp
     services/pump-srv-net/NET_TcpSocketTest.cpp
-    services/pump-srv-net/NET_TcpServerTest.cpp)
+    services/pump-srv-net/NET_TcpServerTest.cpp
+    services/pump-srv-net/NET_TcpClientTest.cpp)
 target_link_libraries(pump-srv-net-tests PRIVATE
     pump::srv-net
     pumpkin::warnings
@@ -89,3 +90,17 @@ target_link_libraries(pump-app-pdo-tests PRIVATE
     GTest::gtest_main
     Threads::Threads)
 gtest_discover_tests(pump-app-pdo-tests)
+
+# ---- pump-app-api (ApiConnection against a real NET + PDO server on 127.0.0.1) ----
+# Only the test links PDO: the pump-app-api library itself never does.
+add_executable(pump-app-api-tests
+    applications/pump-app-api/API_ConnectionTest.cpp)
+target_link_libraries(pump-app-api-tests PRIVATE
+    pump::app-api
+    pump::app-pdo
+    pump::cmn-log
+    pump::cmn-stat
+    pumpkin::warnings
+    GTest::gtest_main
+    Threads::Threads)
+gtest_discover_tests(pump-app-api-tests)

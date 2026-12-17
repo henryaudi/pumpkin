@@ -35,6 +35,8 @@ inline constexpr int P_EADDRINUSE = 7;
 inline constexpr int P_EACCES     = 8;
 inline constexpr int P_ECONNRESET = 9;
 inline constexpr int P_EPIPE      = 10;
+inline constexpr int P_ETIMEDOUT  = 11;
+inline constexpr int P_ECLOSED    = 12;
 
 /**
  * @brief Gets readable text for a Pumpkin status code.

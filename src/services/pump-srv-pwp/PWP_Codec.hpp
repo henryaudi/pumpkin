@@ -73,6 +73,30 @@ PWP_ParsedRequest PWP_ParseLine(const std::string& sz_Line);
 std::string PWP_EncodeReply(const PwpReply& str_Reply);
 
 /**
+ * @brief Converts a request into the text line sent to the server.
+ *
+ * @param str_Request The request to encode. The request id is not sent: text has none.
+ * @param ptr_Line    Receives one line of text, including the trailing "\n".
+ *
+ * @return P_OK; -P_EINVARG for a NULL pointer, an unknown opcode, or an argument that is empty
+ *         or has whitespace in it (text arguments are single words); -P_ERANGE if the line is
+ *         longer than PWP_MAX_LINE_LENGTH.
+ */
+int PWP_EncodeRequest(const PwpRequest& str_Request, std::string* ptr_Line);
+
+/**
+ * @brief Parses one reply line from the server into a PWP reply.
+ *
+ * @details A text error reply carries a message but no status code, so u8_Status is P_EIO.
+ *
+ * @param sz_Line   One line, without its line ending.
+ * @param ptr_Reply Receives the reply. The request id is 0.
+ *
+ * @return P_OK; -P_EINVARG for a NULL pointer or a line that is not a reply.
+ */
+int PWP_ParseReplyLine(const std::string& sz_Line, PwpReply* ptr_Reply);
+
+/**
  * @brief Encodes one request as a PBWP frame into a caller-provided buffer.
  *
  * @details Size query: with ptr_Dst == NULL and siz_Capacity == 0, nothing is written and the
@@ -135,7 +159,6 @@ int PWP_EncodeReplyFrame(const PwpReply& str_Reply, uint8_t* ptr_Dst, size_t siz
  *         -P_EINVARG also for a NULL ptr_Reply, or a NULL ptr_Src with a non-zero length.
  */
 int PWP_DecodeReplyFrame(const uint8_t* ptr_Src, size_t siz_Length, PwpReply* ptr_Reply);
-
 }  // namespace pumpkin::services
 
 #endif  // PUMPKIN_PWP_CODEC_HPP_
