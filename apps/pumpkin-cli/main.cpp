@@ -32,11 +32,14 @@
 #include "applications/pump-app-api/API_Connection.hpp"
 #include "common/pump-cmn-log/LOG_Logger.hpp"
 #include "common/pump-cmn-stat/STAT_Status.hpp"
+#include "pumpkin-common/APP_Banner.hpp"
 #include "services/pump-srv-pwp/PWP_Codec.hpp"
 
 namespace {
 
 constexpr uint32_t CLI_MAX_PORT_VALUE = 65535;
+
+bool cli_bol_Color = false;
 
 struct CliOptions {
     std::string sz_HostIp      = pumpkin::services::NET_DEFAULT_BIND_IP;
@@ -157,24 +160,32 @@ int cli_parseArgs(int argc, char* argv[], CliOptions* ptr_Options) {
  * @param str_Reply The PWP reply to print.
  */
 void cli_printReply(const pumpkin::services::PwpReply& str_Reply) {
+    using pumpkin::apps::APP_Color;
+    const char* sz_Reset = APP_Color(cli_bol_Color, pumpkin::apps::APP_COLOR_RESET);
+
     switch (str_Reply.enm_Type) {
         case pumpkin::services::PwpReplyType::RPL_OK:
-            std::cout << "OK\n";
+            std::cout << APP_Color(cli_bol_Color, pumpkin::apps::APP_COLOR_GREEN) << "OK"
+                      << sz_Reset << "\n";
             break;
         case pumpkin::services::PwpReplyType::RPL_PONG:
-            std::cout << "PONG\n";
+            std::cout << APP_Color(cli_bol_Color, pumpkin::apps::APP_COLOR_GREEN) << "PONG"
+                      << sz_Reset << "\n";
             break;
         case pumpkin::services::PwpReplyType::RPL_VALUE:
             std::cout << '"' << str_Reply.sz_Payload << "\"\n";
             break;
         case pumpkin::services::PwpReplyType::RPL_NIL:
-            std::cout << "(nil)\n";
+            std::cout << APP_Color(cli_bol_Color, pumpkin::apps::APP_COLOR_DIM) << "(nil)"
+                      << sz_Reset << "\n";
             break;
         case pumpkin::services::PwpReplyType::RPL_INTEGER:
-            std::cout << "(integer) " << str_Reply.s64_Integer << "\n";
+            std::cout << APP_Color(cli_bol_Color, pumpkin::apps::APP_COLOR_CYAN) << "(integer) "
+                      << str_Reply.s64_Integer << sz_Reset << "\n";
             break;
         case pumpkin::services::PwpReplyType::RPL_ERROR:
-            std::cout << "(error) " << str_Reply.sz_Payload << "\n";
+            std::cout << APP_Color(cli_bol_Color, pumpkin::apps::APP_COLOR_RED) << "(error) "
+                      << str_Reply.sz_Payload << sz_Reset << "\n";
             break;
     }
 }
@@ -192,7 +203,10 @@ int cli_runLine(pumpkin::applications::ApiConnection* ptr_Client, const std::str
     const pumpkin::services::PWP_ParsedRequest str_Parsed =
         pumpkin::services::PWP_ParseLine(sz_Line);
     if (!str_Parsed.opt_Request.has_value()) {
-        std::cout << "(error) " << str_Parsed.sz_Error << "\n";
+        std::cout << pumpkin::apps::APP_Color(cli_bol_Color, pumpkin::apps::APP_COLOR_RED)
+                  << "(error) " << str_Parsed.sz_Error
+                  << pumpkin::apps::APP_Color(cli_bol_Color, pumpkin::apps::APP_COLOR_RESET)
+                  << "\n";
         return P_OK;
     }
 
@@ -221,11 +235,12 @@ int cli_runLine(pumpkin::applications::ApiConnection* ptr_Client, const std::str
  * @param sz_Address    The address of the server we attempted to connect to.
  */
 void cli_printFailure(int int_Ret, bool bol_Connected, const std::string& sz_Address) {
-    std::cerr << "(error) " << STAT_ToString(-int_Ret);
+    std::cerr << pumpkin::apps::APP_Color(cli_bol_Color, pumpkin::apps::APP_COLOR_RED) << "(error) "
+              << STAT_ToString(-int_Ret);
     if (!bol_Connected) {
         std::cerr << " (not connected to " << sz_Address << ")";
     }
-    std::cerr << "\n";
+    std::cerr << pumpkin::apps::APP_Color(cli_bol_Color, pumpkin::apps::APP_COLOR_RESET) << "\n";
 }
 
 }  // namespace
@@ -242,6 +257,9 @@ int main(int argc, char* argv[]) {
         cli_printUsage(argv[0]);
         return EXIT_SUCCESS;
     }
+
+    /* Turn the color on in the terminal */
+    cli_bol_Color = pumpkin::apps::APP_UseColor(STDOUT_FILENO);
 
     pumpkin::services::NetClientConfig   str_Config{.sz_ServerIp = str_Options.sz_HostIp,
                                                     .u16_Port    = str_Options.u16_ClientPort};
@@ -268,15 +286,26 @@ int main(int argc, char* argv[]) {
 
     /* Pumpkin CLI interactive mode - pending user input */
     const bool bol_Interactive = (isatty(STDIN_FILENO) == 1) && (isatty(STDOUT_FILENO) == 1);
+    // clang-format off
+    const char* sz_Reset  = pumpkin::apps::APP_Color(cli_bol_Color, pumpkin::apps::APP_COLOR_RESET);
+    const char* sz_Orange = pumpkin::apps::APP_Color(cli_bol_Color, pumpkin::apps::APP_COLOR_ORANGE);
+    const char* sz_Green  = pumpkin::apps::APP_Color(cli_bol_Color, pumpkin::apps::APP_COLOR_GREEN);
+    const char* sz_Red    = pumpkin::apps::APP_Color(cli_bol_Color, pumpkin::apps::APP_COLOR_RED);
+    const char* sz_Dim    = pumpkin::apps::APP_Color(cli_bol_Color, pumpkin::apps::APP_COLOR_DIM);
+    // clang-format on
     if (bol_Interactive) {
-        std::printf("Pumpkin %s (cli)\n", PUMPKIN_VERSION);
-        std::printf("Server  %s (%s)\n", sz_Address.c_str(),
-                    obj_Client.isConnected() ? "connected" : "not connected");
-        std::printf("Type a request, e.g. SET name pumpkin; \"quit\" or Ctrl+D to exit.\n\n");
+        pumpkin::apps::APP_PrintBanner(cli_bol_Color);
+        std::printf("  %sPumpkin CLI v%s%s\n", sz_Orange, PUMPKIN_VERSION, sz_Reset);
+        if (obj_Client.isConnected()) {
+            std::printf("  %sConnected to %s%s\n", sz_Green, sz_Address.c_str(), sz_Reset);
+        } else {
+            std::printf("  %sNot connected to %s: %s (will retry on the next request)%s\n", sz_Red,
+                        sz_Address.c_str(), STAT_ToString(-int_Ret), sz_Reset);
+        }
+        std::printf("  %sType a request, e.g. SET name pumpkin. 'quit' or Ctrl+D to exit.%s\n\n",
+                    sz_Dim, sz_Reset);
         std::fflush(stdout);
-    }
-
-    if (int_Ret < 0) {
+    } else if (int_Ret < 0) {
         std::cerr << "Could not connect to Pumpkin at " << sz_Address << ": "
                   << STAT_ToString(-int_Ret) << " (will retry on the next request)\n";
     }
@@ -284,8 +313,11 @@ int main(int argc, char* argv[]) {
     std::string sz_Line;
     while (true) {
         if (bol_Interactive) {
-            std::cout << (obj_Client.isConnected() ? sz_Address : "not connected") << "> "
-                      << std::flush;
+            if (obj_Client.isConnected()) {
+                std::cout << sz_Orange << sz_Address << "> " << sz_Reset << std::flush;
+            } else {
+                std::cout << sz_Red << "not connected> " << sz_Reset << std::flush;
+            }
         }
         if (!std::getline(std::cin, sz_Line)) {
             break;  // Ctrl + D or end of piped input
@@ -301,6 +333,10 @@ int main(int argc, char* argv[]) {
         if (int_Ret < 0) {
             cli_printFailure(int_Ret, obj_Client.isConnected(), sz_Address);
         }
+    }
+
+    if (bol_Interactive) {
+        std::cout << "\n";
     }
 
     return EXIT_SUCCESS;

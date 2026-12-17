@@ -84,10 +84,13 @@ inline bool APP_UseColor(int int_Fd) {
     if (std::getenv("NO_COLOR") != nullptr) {
         return false;
     }
+
+    /* Check terminal */
     const char* sz_Term = std::getenv("TERM");
     if (sz_Term != nullptr && std::strcmp(sz_Term, "dumb") == 0) {
-        return false;
+        return false;  // Terminal is "dumb", no color
     }
+
     return isatty(int_Fd) == 1;
 }
 

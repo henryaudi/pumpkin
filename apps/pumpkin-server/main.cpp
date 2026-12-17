@@ -17,9 +17,12 @@
  ******************************************************************************
  */
 
+#include <unistd.h>
+
 #include <atomic>
 #include <csignal>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <iostream>
 #include <string>
@@ -28,6 +31,7 @@
 #include "applications/pump-app-pdo/PDO_Orchestrator.hpp"
 #include "common/pump-cmn-log/LOG_Logger.hpp"
 #include "common/pump-cmn-stat/STAT_Status.hpp"
+#include "pumpkin-common/APP_Banner.hpp"
 #include "services/pump-srv-cms/CMS_Manager.hpp"
 #include "services/pump-srv-net/NET_TcpServer.hpp"
 
@@ -46,15 +50,40 @@ namespace {
 void srv_handleStopSignal([[maybe_unused]] int int_Signal) {
     pumpkin::services::NET_StopServer();
 }
+
+/**
+ * @brief Prints the banner and the server's address, PID and how to stop it.
+ *        Only called when stdout is a terminal.
+ */
+void srv_printStartupInfo() {
+    const bool  bol_Color = pumpkin::apps::APP_UseColor(STDOUT_FILENO);
+    const char* sz_Reset  = pumpkin::apps::APP_Color(bol_Color, pumpkin::apps::APP_COLOR_RESET);
+    const char* sz_Orange = pumpkin::apps::APP_Color(bol_Color, pumpkin::apps::APP_COLOR_ORANGE);
+    const char* sz_Dim    = pumpkin::apps::APP_Color(bol_Color, pumpkin::apps::APP_COLOR_DIM);
+
+    const pumpkin::services::NetServerConfig& str_NetConfig =
+        pumpkin::services::NET_GetServerConfig();
+
+    pumpkin::apps::APP_PrintBanner(bol_Color);
+    std::printf("  %sPumpkin Server v%s%s\n", sz_Orange, PUMPKIN_VERSION, sz_Reset);
+    std::printf("  Address %s:%u\n", str_NetConfig.sz_BindIp.c_str(),
+                static_cast<unsigned int>(str_NetConfig.u16_Port));
+    std::printf("  PID     %d\n", static_cast<int>(getpid()));
+    std::printf("  %sStop with Ctrl+C%s\n\n", sz_Dim, sz_Reset);
+    std::fflush(stdout);
+}
 }  // namespace
 
 int main(int argc, char* argv[]) {
     pumpkin::applications::KvStore obj_Store;
 
     LOG_Init("info");
-    
+
     if (pumpkin::services::CMS_Init(argc, argv) < 0) {
         return EXIT_FAILURE;
+    }
+    if (isatty(STDOUT_FILENO) == 1) {
+        srv_printStartupInfo();
     }
     if (pumpkin::applications::PDO_Init(&obj_Store) < 0) {
         return EXIT_FAILURE;
