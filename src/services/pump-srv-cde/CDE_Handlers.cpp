@@ -196,4 +196,15 @@ constexpr bool cde_isTableInOrder() {
 static_assert(cde_isTableInOrder(), "CDE_HANDLER_TABLE rows must be in opcode order");
 }  // namespace
 
+// ================================================================================================
+// GLOBAL SCOPE
+// ================================================================================================
+const CDE_HandlerEntry* CDE_FindHandler(PwpOpcode enm_Opcode) {
+    const size_t siz_Idx = static_cast<size_t>(enm_Opcode);
+    if (siz_Idx >= CDE_HANDLER_COUNT || CDE_HANDLER_TABLE[siz_Idx].ptr_Handler == nullptr) {
+        return nullptr;
+    }
+
+    return &CDE_HANDLER_TABLE[siz_Idx];
+}
 }  // namespace pumpkin::services
