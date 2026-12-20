@@ -77,13 +77,13 @@ void cde_logValue(const char* sz_Name, const std::string& sz_Key, const std::str
  * @param ptr_Reply   The reply to populate.
  * @param ptr_Error   Receives the error message if the request is invalid.
  *
- * @return P_OK if successful, or -P_ERANGE if the request has arguments.
+ * @return P_OK if successful, or -P_EINVARG if the request has arguments.
  */
 int cde_handlePing(const PwpRequest& str_Request, applications::KvStore&, PwpReply* ptr_Reply,
                    std::string* ptr_Error) {
     if (!str_Request.vec_Args.empty()) {
         *ptr_Error = "PING takes no arguments";
-        return -P_ERANGE;
+        return -P_EINVARG;
     }
 
     LOG_INF("PING");
