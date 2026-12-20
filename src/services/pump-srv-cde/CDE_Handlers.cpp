@@ -207,4 +207,5 @@ const CDE_HandlerEntry* CDE_FindHandler(PwpOpcode enm_Opcode) {
 
     return &CDE_HANDLER_TABLE[siz_Idx];
 }
+
 }  // namespace pumpkin::services
