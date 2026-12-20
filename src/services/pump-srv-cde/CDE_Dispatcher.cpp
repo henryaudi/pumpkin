@@ -67,7 +67,7 @@ PwpReply CDE_ExecuteRequest(const PwpRequest& str_Request, applications::KvStore
         return cde_makeError(u32_Id, P_EINVARG, "Unknown opcode");
     }
 
-    PwpReply str_Reply;
+    PwpReply    str_Reply;
     std::string sz_Error;
     str_Reply.u32_RequestId = u32_Id;
 
