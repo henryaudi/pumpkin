@@ -82,7 +82,7 @@ void cde_logValue(const char* sz_Name, const std::string& sz_Key, const std::str
 int cde_handlePing(const PwpRequest& str_Request, applications::KvStore&, PwpReply* ptr_Reply,
                    std::string* ptr_Error) {
     if (!str_Request.vec_Args.empty()) {
-        *ptr_Error = "PING does not take any arguments";
+        *ptr_Error = "PING takes no arguments";
         return -P_ERANGE;
     }
 
@@ -94,7 +94,7 @@ int cde_handlePing(const PwpRequest& str_Request, applications::KvStore&, PwpRep
 int cde_handleGet(const PwpRequest& str_Request, applications::KvStore& obj_Store,
                   PwpReply* ptr_Reply, std::string* ptr_Error) {
     if (str_Request.vec_Args.size() != 1) {
-        *ptr_Error = "GET requires exactly one argument";
+        *ptr_Error = "GET takes exactly one argument";
         return -P_EINVARG;
     }
 
