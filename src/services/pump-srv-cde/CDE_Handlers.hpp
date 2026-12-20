@@ -37,7 +37,8 @@ namespace pumpkin::services {
  * @return P_OK on success; -P_EINVARG for a wrong argument count; -P_ERANGE for a key longer
  *         than PWP_MAX_KEY_SIZE.
  */
-typedef int (*CDE_ptr_Handler_t)(const PwpRequest& str_Request, applications::KvStore& obj_Store);
+typedef int (*CDE_ptr_Handler_t)(const PwpRequest& str_Request, applications::KvStore& obj_Store,
+                                 PwpReply* ptr_Reply, std::string* ptr_Error);
 
 /* Row of the dispatch handler table */
 struct CDE_HandlerEntry {
