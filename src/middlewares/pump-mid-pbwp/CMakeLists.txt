@@ -8,5 +8,6 @@ target_link_libraries(pump-mid-pbwp
     PUBLIC
         pump::stat
     PRIVATE
+        pump::bytes
         pump::log
         pumpkin::warnings)

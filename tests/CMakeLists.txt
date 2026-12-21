@@ -1,6 +1,15 @@
 include(GoogleTest)
 find_package(Threads REQUIRED)
 
+# ---- pump-bytes ----
+add_executable(pump-bytes-tests
+    common/bytes/byteorderTest.cpp)
+target_link_libraries(pump-bytes-tests PRIVATE
+    pump::bytes
+    pumpkin::warnings
+    GTest::gtest_main)
+gtest_discover_tests(pump-bytes-tests)
+
 # ---- pump-stat ----
 add_executable(pump-stat-tests
     common/stat/statusTest.cpp)
