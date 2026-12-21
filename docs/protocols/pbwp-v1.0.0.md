@@ -134,13 +134,13 @@ A reply whose payload doesn't match its type (for example an `OK` with payload b
 
 ### 5.4 Status codes in `ERROR` replies
 
-The status byte is a Pumpkin status code (`P_E*`, from `STAT_Status.hpp`), sent as a positive number. Today the server sends only one:
+The status byte is a Pumpkin status code (`P_E*`, from `common/stat/status.hpp`), sent as a positive number. Today the server sends only one:
 
 | Code | Name | Sent when |
 |---|---|---|
 | 3 | `P_EINVARG` | Unknown opcode, wrong number of arguments, key too long |
 
-Clients must accept any code, since new ones may be added in a MINOR version. Codes are listed in `STAT_Status.hpp` (1 = `P_EIO` through 12 = `P_ECLOSED`).
+Clients must accept any code, since new ones may be added in a MINOR version. Codes are listed in `common/stat/status.hpp` (1 = `P_EIO` through 12 = `P_ECLOSED`).
 
 The text protocol has no place for this byte, so text clients always see a generic error; binary clients get the exact code.
 

@@ -11,6 +11,6 @@ target_link_libraries(pump-app-pdo
     PRIVATE
         pump::srv-pwp
         pump::srv-cde
-        pump::cmn-log
-        pump::cmn-stat
+        pump::log
+        pump::stat
         pumpkin::warnings)

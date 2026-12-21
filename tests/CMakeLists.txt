@@ -1,24 +1,24 @@
 include(GoogleTest)
 find_package(Threads REQUIRED)
 
-# ---- pump-cmn-stat ----
-add_executable(pump-cmn-stat-tests
-    common/pump-cmn-stat/STAT_StatusTest.cpp)
-target_link_libraries(pump-cmn-stat-tests PRIVATE
-    pump::cmn-stat
+# ---- pump-stat ----
+add_executable(pump-stat-tests
+    common/stat/statusTest.cpp)
+target_link_libraries(pump-stat-tests PRIVATE
+    pump::stat
     pumpkin::warnings
     GTest::gtest_main)
-gtest_discover_tests(pump-cmn-stat-tests)
+gtest_discover_tests(pump-stat-tests)
 
-# ---- pump-cmn-log ----
-add_executable(pump-cmn-log-tests
-    common/pump-cmn-log/LOG_LoggerTest.cpp)
-target_link_libraries(pump-cmn-log-tests PRIVATE
-    pump::cmn-log
-    pump::cmn-stat
+# ---- pump-log ----
+add_executable(pump-log-tests
+    common/log/loggerTest.cpp)
+target_link_libraries(pump-log-tests PRIVATE
+    pump::log
+    pump::stat
     pumpkin::warnings
     GTest::gtest_main)
-gtest_discover_tests(pump-cmn-log-tests)
+gtest_discover_tests(pump-log-tests)
 
 # ---- pump-app-eng ----
 add_executable(pump-app-eng-tests
@@ -84,8 +84,8 @@ add_executable(pump-app-pdo-tests
 target_link_libraries(pump-app-pdo-tests PRIVATE
     pump::app-pdo
     pump::srv-pwp
-    pump::cmn-log
-    pump::cmn-stat
+    pump::log
+    pump::stat
     pumpkin::warnings
     GTest::gtest_main
     Threads::Threads)
@@ -98,8 +98,8 @@ add_executable(pump-app-api-tests
 target_link_libraries(pump-app-api-tests PRIVATE
     pump::app-api
     pump::app-pdo
-    pump::cmn-log
-    pump::cmn-stat
+    pump::log
+    pump::stat
     pumpkin::warnings
     GTest::gtest_main
     Threads::Threads)

@@ -10,6 +10,6 @@ target_link_libraries(pump-srv-cde
         pump::app-eng
         pump::srv-pwp
     PRIVATE
-        pump::cmn-log
-        pump::cmn-stat
+        pump::log
+        pump::stat
         pumpkin::warnings)

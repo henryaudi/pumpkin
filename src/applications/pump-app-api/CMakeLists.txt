@@ -10,6 +10,6 @@ target_link_libraries(pump-app-api
         pump::srv-net        # ApiConnection takes a NetClientConfig
         pump::srv-pwp        # execute() takes a PwpRequest and a PwpReply
     PRIVATE
-        pump::cmn-log
-        pump::cmn-stat
+        pump::log
+        pump::stat
         pumpkin::warnings)

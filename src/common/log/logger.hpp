@@ -1,6 +1,6 @@
 /**
  ******************************************************************************
- * @file    LOG_Logger.hpp
+ * @file    logger.hpp
  * @author  Shangjie Zheng
  * @brief   Logging shared by every layer: public interface.
  *          This file provides:

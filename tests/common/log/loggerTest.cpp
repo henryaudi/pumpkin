@@ -1,6 +1,6 @@
 /**
  ******************************************************************************
- * @file    LOG_LoggerTest.cpp
+ * @file    loggerTest.cpp
  * @author  Shangjie Zheng
  * @brief   Unit tests for logging (LOG).
  *          This file tests:
@@ -17,13 +17,13 @@
  ******************************************************************************
  */
 
-#include "common/pump-cmn-log/LOG_Logger.hpp"
+#include "common/log/logger.hpp"
 
 #include <gtest/gtest.h>
 
 #include <string>
 
-#include "common/pump-cmn-stat/STAT_Status.hpp"
+#include "common/stat/status.hpp"
 
 LOG_MODULE_REGISTER(TEST, LOG_LEVEL_TRC)
 

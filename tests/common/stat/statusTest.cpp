@@ -1,6 +1,6 @@
 /**
  ******************************************************************************
- * @file    STAT_StatusTest.cpp
+ * @file    statusTest.cpp
  * @author  Shangjie Zheng
  * @brief   Unit tests for the status codes (STAT).
  *          This file tests:
@@ -17,7 +17,7 @@
  ******************************************************************************
  */
 
-#include "common/pump-cmn-stat/STAT_Status.hpp"
+#include "common/stat/status.hpp"
 
 #include <gtest/gtest.h>
 

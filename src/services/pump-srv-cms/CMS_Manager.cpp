@@ -28,8 +28,8 @@
 #include <cstring>
 #include <string>
 
-#include "common/pump-cmn-log/LOG_Logger.hpp"
-#include "common/pump-cmn-stat/STAT_Status.hpp"
+#include "common/log/logger.hpp"
+#include "common/stat/status.hpp"
 #include "services/pump-srv-net/NET_ServerConfig.hpp"
 
 LOG_MODULE_REGISTER(CMS, LOG_LEVEL_DBG)

@@ -29,7 +29,7 @@
 #include <cstdint>
 #include <vector>
 
-#include "common/pump-cmn-stat/STAT_Status.hpp"
+#include "common/stat/status.hpp"
 
 namespace pumpkin::middlewares {
 namespace {

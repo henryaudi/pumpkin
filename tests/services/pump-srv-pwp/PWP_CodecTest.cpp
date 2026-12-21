@@ -33,7 +33,7 @@
 #include <string>
 #include <vector>
 
-#include "common/pump-cmn-stat/STAT_Status.hpp"
+#include "common/stat/status.hpp"
 #include "middlewares/pump-mid-pbwp/PBWP_Message.hpp"  // PBWP_FLAG_MORE in the flags test
 
 namespace pumpkin::services {

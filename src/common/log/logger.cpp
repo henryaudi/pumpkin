@@ -1,6 +1,6 @@
 /**
  ******************************************************************************
- * @file    LOG_Logger.cpp
+ * @file    logger.cpp
  * @author  Shangjie Zheng
  * @brief   Logging shared by every layer: implementation.
  *          This file provides functions to:
@@ -17,7 +17,7 @@
  ******************************************************************************
  */
 
-#include "common/pump-cmn-log/LOG_Logger.hpp"
+#include "common/log/logger.hpp"
 
 #include <pthread.h>  // retrieve pthread_threadid_np for macOS
 #include <spdlog/sinks/stdout_sinks.h>
@@ -36,7 +36,7 @@
 #include <cstring>
 #include <memory>
 
-#include "common/pump-cmn-stat/STAT_Status.hpp"
+#include "common/stat/status.hpp"
 
 namespace {
 // ================================================================================================

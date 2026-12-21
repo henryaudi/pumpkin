@@ -7,6 +7,6 @@ target_include_directories(pump-srv-pwp PUBLIC ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(pump-srv-pwp
     PRIVATE
         pump::mid-pbwp
-        pump::cmn-log
-        pump::cmn-stat
+        pump::log
+        pump::stat
         pumpkin::warnings)
