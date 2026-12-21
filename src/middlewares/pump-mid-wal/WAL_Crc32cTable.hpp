@@ -19,6 +19,8 @@
 
 #include <cstdint>
 
+namespace pumpkin::middlewares {
+
 /*
    Entry N is the CRC32C remainder of byte N, for polynomial 0x82F63B78.
 
@@ -78,5 +80,7 @@ inline constexpr uint32_t WAL_CRC32C_TABLE[256] = {
     0xD5CF889DUL, 0x27A40B9EUL, 0x79B737BAUL, 0x8BDCB4B9UL, 0x988C474DUL, 0x6AE7C44EUL,
     0xBE2DA0A5UL, 0x4C4623A6UL, 0x5F16D052UL, 0xAD7D5351UL,
 };
+
+}  // namespace pumpkin::middlewares
 
 #endif  // PUMPKIN_WAL_CRC32CTABLE_HPP_
