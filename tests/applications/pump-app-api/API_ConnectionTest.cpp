@@ -31,8 +31,8 @@
 
 #include "applications/pump-app-eng/ENG_KvStore.hpp"
 #include "applications/pump-app-pdo/PDO_Orchestrator.hpp"
-#include "common/pump-cmn-log/LOG_Logger.hpp"
-#include "common/pump-cmn-stat/STAT_Status.hpp"
+#include "common/log/logger.hpp"
+#include "common/stat/status.hpp"
 #include "services/pump-srv-net/NET_TcpServer.hpp"
 #include "services/pump-srv-pwp/PWP_Codec.hpp"  // PWP_MAX_LINE_LENGTH
 

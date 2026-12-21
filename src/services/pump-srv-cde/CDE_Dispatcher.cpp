@@ -21,8 +21,8 @@
 #include <cstdint>
 #include <string>
 
-#include "common/pump-cmn-log/LOG_Logger.hpp"
-#include "common/pump-cmn-stat/STAT_Status.hpp"
+#include "common/log/logger.hpp"
+#include "common/stat/status.hpp"
 #include "services/pump-srv-cde/CDE_Handlers.hpp"
 
 LOG_MODULE_REGISTER(CDE, LOG_LEVEL_DBG)

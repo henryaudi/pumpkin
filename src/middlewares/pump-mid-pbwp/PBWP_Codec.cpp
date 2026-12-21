@@ -23,8 +23,8 @@
 #include <cstddef>
 #include <cstdint>
 
-#include "common/pump-cmn-log/LOG_Logger.hpp"
-#include "common/pump-cmn-stat/STAT_Status.hpp"
+#include "common/log/logger.hpp"
+#include "common/stat/status.hpp"
 
 LOG_MODULE_REGISTER(PBWP, LOG_LEVEL_DBG)
 

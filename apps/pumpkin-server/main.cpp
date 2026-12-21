@@ -29,8 +29,8 @@
 
 #include "applications/pump-app-eng/ENG_KvStore.hpp"
 #include "applications/pump-app-pdo/PDO_Orchestrator.hpp"
-#include "common/pump-cmn-log/LOG_Logger.hpp"
-#include "common/pump-cmn-stat/STAT_Status.hpp"
+#include "common/log/logger.hpp"
+#include "common/stat/status.hpp"
 #include "pumpkin-common/APP_Banner.hpp"
 #include "services/pump-srv-cms/CMS_Manager.hpp"
 #include "services/pump-srv-net/NET_TcpServer.hpp"

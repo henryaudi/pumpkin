@@ -6,7 +6,7 @@ target_include_directories(pumpkin-server PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(pumpkin-server PRIVATE PUMPKIN_VERSION="${PROJECT_VERSION}")
 
 add_executable(pumpkin-cli pumpkin-cli/main.cpp)
-target_link_libraries(pumpkin-cli PRIVATE pump::app-api pump::cmn-log pump::cmn-stat pumpkin::warnings)
+target_link_libraries(pumpkin-cli PRIVATE pump::app-api pump::log pump::stat pumpkin::warnings)
 target_include_directories(pumpkin-cli PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(pumpkin-cli PRIVATE PUMPKIN_VERSION="${PROJECT_VERSION}")
 

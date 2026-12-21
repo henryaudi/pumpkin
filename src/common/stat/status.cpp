@@ -1,6 +1,6 @@
 /**
  ******************************************************************************
- * @file    STAT_Status.cpp
+ * @file    status.cpp
  * @author  Shangjie Zheng
  * @brief   Status codes shared by every layer: public interface.
  *          This file provides the implementation for:
@@ -17,7 +17,7 @@
  ******************************************************************************
  */
 
-#include "common/pump-cmn-stat/STAT_Status.hpp"
+#include "common/stat/status.hpp"
 
 #include <cerrno>
 

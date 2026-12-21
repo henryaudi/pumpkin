@@ -35,8 +35,8 @@
 #include <string>
 #include <thread>
 
-#include "common/pump-cmn-log/LOG_Logger.hpp"
-#include "common/pump-cmn-stat/STAT_Status.hpp"
+#include "common/log/logger.hpp"
+#include "common/stat/status.hpp"
 
 namespace pumpkin::services {
 namespace {

@@ -21,7 +21,7 @@
 
 #include <gtest/gtest.h>
 
-#include "common/pump-cmn-stat/STAT_Status.hpp"
+#include "common/stat/status.hpp"
 
 namespace pumpkin::services {
 namespace {

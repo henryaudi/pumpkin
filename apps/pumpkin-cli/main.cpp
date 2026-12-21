@@ -30,8 +30,8 @@
 #include <string>
 
 #include "applications/pump-app-api/API_Connection.hpp"
-#include "common/pump-cmn-log/LOG_Logger.hpp"
-#include "common/pump-cmn-stat/STAT_Status.hpp"
+#include "common/log/logger.hpp"
+#include "common/stat/status.hpp"
 #include "pumpkin-common/APP_Banner.hpp"
 #include "services/pump-srv-pwp/PWP_Codec.hpp"
 

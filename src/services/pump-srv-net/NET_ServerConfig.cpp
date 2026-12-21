@@ -24,8 +24,8 @@
 
 #include <cstring>
 
-#include "common/pump-cmn-log/LOG_Logger.hpp"
-#include "common/pump-cmn-stat/STAT_Status.hpp"
+#include "common/log/logger.hpp"
+#include "common/stat/status.hpp"
 
 LOG_MODULE_REGISTER(NET, LOG_LEVEL_DBG)
 

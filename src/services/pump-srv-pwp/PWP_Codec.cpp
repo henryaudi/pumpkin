@@ -28,8 +28,8 @@
 #include <utility>
 #include <vector>
 
-#include "common/pump-cmn-log/LOG_Logger.hpp"
-#include "common/pump-cmn-stat/STAT_Status.hpp"
+#include "common/log/logger.hpp"
+#include "common/stat/status.hpp"
 #include "middlewares/pump-mid-pbwp/PBWP_Codec.hpp"
 
 LOG_MODULE_REGISTER(PWP, LOG_LEVEL_DBG)

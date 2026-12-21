@@ -1,2 +1,2 @@
-add_subdirectory(pump-cmn-stat)
-add_subdirectory(pump-cmn-log)
+add_subdirectory(stat)
+add_subdirectory(log)

@@ -66,7 +66,7 @@ through pull requests; `dev` → `stage` → `prod`.
 
 ```
 apps/                       pumpkin-server, pumpkin-cli
-src/common/                 pump-cmn-log (logging), pump-cmn-stat (status codes)
+src/common/                 log (logging), stat (status codes)
 src/applications/           pump-app-eng (key-value store), pump-app-pdo (orchestration),
                             pump-app-api (client API)
 src/middlewares/            pump-mid-pbwp (binary protocol framing)
