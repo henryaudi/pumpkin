@@ -7,7 +7,6 @@
  *           + PBWP_ValidateFrame: complete, partial, several and broken frames, flags
  *           + PBWP_GetHeader and the single-field getters
  *           + PBWP_SetHeader against the exact bytes of a header
- *           + Little-endian helpers
  *          The payload is opaque here: what it means is tested in PWP_CodecTest.cpp.
  ******************************************************************************
  * @attention
@@ -139,22 +138,6 @@ TEST(PbwpHeader, SetHeaderRejectsBadInput) {
               -P_EINVARG);
     EXPECT_EQ(PBWP_SetHeader(nullptr, 12, 0x03, 0, 7, 12), -P_EINVARG);
     EXPECT_EQ(arr_Out[0], 0);  // nothing was written
-}
-
-// ---- Little-endian helpers ---------------------------------------------------------------------
-
-TEST(PbwpLittleEndian, RoundTripsKeepEveryBit) {
-    std::array<uint8_t, 8> arr_Buf{};
-
-    PBWP_PutLe16(arr_Buf.data(), 0xBEEF);
-    EXPECT_EQ(arr_Buf[0], 0xEF);  // low byte first
-    EXPECT_EQ(PBWP_GetLe16(arr_Buf.data()), 0xBEEF);
-
-    PBWP_PutLe32(arr_Buf.data(), 0xDEADBEEF);
-    EXPECT_EQ(PBWP_GetLe32(arr_Buf.data()), 0xDEADBEEFu);
-
-    PBWP_PutLe64(arr_Buf.data(), 0xFFFFFFFFFFFFFFFEull);  // -2: the high half must survive
-    EXPECT_EQ(PBWP_GetLe64(arr_Buf.data()), 0xFFFFFFFFFFFFFFFEull);
 }
 
 }  // namespace

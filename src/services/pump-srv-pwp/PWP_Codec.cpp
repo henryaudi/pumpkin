@@ -28,6 +28,7 @@
 #include <utility>
 #include <vector>
 
+#include "common/bytes/byteorder.hpp"
 #include "common/log/logger.hpp"
 #include "common/stat/status.hpp"
 #include "middlewares/pump-mid-pbwp/PBWP_Codec.hpp"
@@ -329,12 +330,11 @@ int PWP_EncodeRequestFrame(const PwpRequest& str_Request, uint8_t* ptr_Dst, size
 
     /* Encode arguments */
     size_t siz_Pos = middlewares::PBWP_HEADER_SIZE;
-    middlewares::PBWP_PutLe16(ptr_Dst + siz_Pos,
-                              static_cast<uint16_t>(str_Request.vec_Args.size()));
+    BYTES_PutLe16(ptr_Dst + siz_Pos, static_cast<uint16_t>(str_Request.vec_Args.size()));
     siz_Pos += sizeof(uint16_t);
 
     for (const std::string& sz_Arg : str_Request.vec_Args) {
-        middlewares::PBWP_PutLe32(ptr_Dst + siz_Pos, static_cast<uint32_t>(sz_Arg.size()));
+        BYTES_PutLe32(ptr_Dst + siz_Pos, static_cast<uint32_t>(sz_Arg.size()));
         siz_Pos += sizeof(uint32_t);
         std::memcpy(ptr_Dst + siz_Pos, sz_Arg.data(), sz_Arg.size());
         siz_Pos += sz_Arg.size();
@@ -368,7 +368,7 @@ int PWP_DecodeRequestFrame(const uint8_t* ptr_Src, size_t siz_Length, PwpRequest
         return -P_EINVARG;
     }
 
-    const uint16_t u16_ArgCount = middlewares::PBWP_GetLe16(ptr_Payload);
+    const uint16_t u16_ArgCount = BYTES_GetLe16(ptr_Payload);
     siz_Pos += sizeof(uint16_t);
     /* Each argument requires at least 4 bytes */
     if (u16_ArgCount > ((siz_End - siz_Pos) / sizeof(uint32_t))) {
@@ -385,7 +385,7 @@ int PWP_DecodeRequestFrame(const uint8_t* ptr_Src, size_t siz_Length, PwpRequest
                     str_Header.u32_RequestId, static_cast<unsigned>(u16_Idx));
             return -P_EINVARG;
         }
-        const uint32_t u32_ArgLength = middlewares::PBWP_GetLe32(ptr_Payload + siz_Pos);
+        const uint32_t u32_ArgLength = BYTES_GetLe32(ptr_Payload + siz_Pos);
         siz_Pos += sizeof(uint32_t);
         if (siz_End - siz_Pos < u32_ArgLength) {  // Hmm, someone is lying
             LOG_WRN("request %u: argument %u claims %u bytes, only %zu left",
@@ -466,7 +466,7 @@ int PWP_EncodeReplyFrame(const PwpReply& str_Reply, uint8_t* ptr_Dst, size_t siz
                         str_Reply.sz_Payload.size());
             break;
         case PwpReplyType::RPL_INTEGER:
-            middlewares::PBWP_PutLe64(ptr_Payload, static_cast<uint64_t>(str_Reply.s64_Integer));
+            BYTES_PutLe64(ptr_Payload, static_cast<uint64_t>(str_Reply.s64_Integer));
             break;
         default:
             break;  // RPL_OK, RPL_NIL, RPL_PONG have no payload
@@ -530,7 +530,7 @@ int PWP_DecodeReplyFrame(const uint8_t* ptr_Src, size_t siz_Length, PwpReply* pt
                 return -P_EINVARG;
             }
             ptr_Reply->sz_Payload.clear();
-            ptr_Reply->s64_Integer = static_cast<int64_t>(middlewares::PBWP_GetLe64(ptr_Payload));
+            ptr_Reply->s64_Integer = static_cast<int64_t>(BYTES_GetLe64(ptr_Payload));
             break;
         default:
             LOG_WRN("reply %u: unknown reply type %u", u32_RequestId,

@@ -7,7 +7,6 @@
  *           + Check whether received bytes start with a complete, valid frame
  *           + Read the header (whole, or one field at a time) and find the payload
  *           + Write a header in front of a payload
- *           + Read / write little-endian integers, the wire byte order
  *          Encoding and decoding what is inside the payload is the user protocol's job (PWP).
  ******************************************************************************
  * @attention
@@ -83,14 +82,6 @@ uint8_t        PBWP_GetFlags(const uint8_t* ptr_Frame);
 uint32_t       PBWP_GetRequestId(const uint8_t* ptr_Frame);
 uint32_t       PBWP_GetPayloadLength(const uint8_t* ptr_Frame);
 const uint8_t* PBWP_GetPayload(const uint8_t* ptr_Frame);  // first byte after the header
-
-// ---- Little-endian integers: the caller checks the bytes are there ------------------------------
-void     PBWP_PutLe16(uint8_t* ptr_Dst, uint16_t u16_Value);
-void     PBWP_PutLe32(uint8_t* ptr_Dst, uint32_t u32_Value);
-void     PBWP_PutLe64(uint8_t* ptr_Dst, uint64_t u64_Value);
-uint16_t PBWP_GetLe16(const uint8_t* ptr_Src);
-uint32_t PBWP_GetLe32(const uint8_t* ptr_Src);
-uint64_t PBWP_GetLe64(const uint8_t* ptr_Src);
 
 }  // namespace pumpkin::middlewares
 
