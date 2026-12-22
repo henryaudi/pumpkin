@@ -52,6 +52,7 @@ namespace pumpkin::middlewares {
 inline constexpr size_t WAL_OFFSET_CHECKSUM  = 0;
 inline constexpr size_t WAL_OFFSET_LENGTH    = 4;
 inline constexpr size_t WAL_OFFSET_SEQUENCE  = 8;
+inline constexpr size_t WAL_HEADER_SIZE      = 16;
 inline constexpr size_t WAL_TYPE_SIZE        = 1;
 inline constexpr size_t WAL_ARG_LENGTH_SIZE  = 4;
 inline constexpr size_t WAL_MAX_PAYLOAD_SIZE = 1024 * 1024;
