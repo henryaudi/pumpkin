@@ -56,6 +56,17 @@ target_link_libraries(pump-mid-pbwp-tests PRIVATE
     GTest::gtest_main)
 gtest_discover_tests(pump-mid-pbwp-tests)
 
+# ---- pump-mid-wal ----
+add_executable(pump-mid-wal-tests
+    middlewares/pump-mid-wal/WAL_CodecTest.cpp)
+target_link_libraries(pump-mid-wal-tests PRIVATE
+    pump::mid-wal
+    pump::bytes
+    pump::stat
+    pumpkin::warnings
+    GTest::gtest_main)
+gtest_discover_tests(pump-mid-wal-tests)
+
 # ---- pump-srv-cde ----
 add_executable(pump-srv-cde-tests
     services/pump-srv-cde/CDE_DispatcherTest.cpp)
