@@ -17,8 +17,8 @@
  ******************************************************************************
  */
 
-#ifndef PUMP_WAL_CODEC_HPP_
-#define PUMP_WAL_CODEC_HPP_
+#ifndef PUMPKIN_WAL_CODEC_HPP_
+#define PUMPKIN_WAL_CODEC_HPP_
 
 #include <cstddef>
 #include <cstdint>
@@ -47,7 +47,7 @@ namespace pumpkin::middlewares {
    | u8          | u32             |            | u32             |            |
    +-------------+-----------------+------------+-----------------+------------+-----
 
-   REC_SET has two arguments (key, value). REC_DEL has one (key).
+   REC_SET has one or more key value pairs. REC_DEL has one key.
 */
 inline constexpr size_t WAL_OFFSET_CHECKSUM  = 0;
 inline constexpr size_t WAL_OFFSET_LENGTH    = 4;
@@ -109,4 +109,4 @@ int WAL_DecodeRecord(const uint8_t* ptr_Src, size_t siz_Length, WAL_Record* ptr_
 
 }  // namespace pumpkin::middlewares
 
-#endif  // PUMP_WAL_CODEC_HPP_
+#endif  // PUMPKIN_WAL_CODEC_HPP_

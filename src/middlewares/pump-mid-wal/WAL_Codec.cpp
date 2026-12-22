@@ -70,14 +70,14 @@ int WAL_EncodeRecord(uint64_t u64_Sequence, WAL_RecordType enm_Type,
     ptr_RecordPayload += WAL_TYPE_SIZE;
     for (const std::string& sz_Arg : vec_Args) {
         BYTES_PutLe32(ptr_RecordPayload, static_cast<uint32_t>(sz_Arg.size()));
-        ptr_RecordPayload += WAL_TYPE_SIZE;
+        ptr_RecordPayload += WAL_ARG_LENGTH_SIZE;
         std::memcpy(ptr_RecordPayload, sz_Arg.data(), sz_Arg.size());
         ptr_RecordPayload += sz_Arg.size();
     }
 
     /* Compute and store the CRC32C checksum for the record */
     uint32_t u32_Crc =
-        WAL_Crc32c(ptr_RecordHeader + WAL_OFFSET_LENGTH, siz_PayloadLen - WAL_OFFSET_LENGTH);
+        WAL_Crc32c(ptr_RecordHeader + WAL_OFFSET_LENGTH, siz_RecordSize - WAL_OFFSET_LENGTH);
     BYTES_PutLe32(ptr_RecordHeader + WAL_OFFSET_CHECKSUM, u32_Crc);
 
     return P_OK;
@@ -127,7 +127,7 @@ int WAL_DecodeRecord(const uint8_t* ptr_Src, size_t siz_Length, WAL_Record* ptr_
         siz_Offset += siz_ArgLen;
     }
 
-    return P_OK;
+    return static_cast<int>(siz_RecordLen);
 }
 
 }  // namespace pumpkin::middlewares
