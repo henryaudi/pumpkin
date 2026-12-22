@@ -83,4 +83,51 @@ int WAL_EncodeRecord(uint64_t u64_Sequence, WAL_RecordType enm_Type,
     return P_OK;
 }
 
+int WAL_DecodeRecord(const uint8_t* ptr_Src, size_t siz_Length, WAL_Record* ptr_Record) {
+    if (ptr_Src == nullptr || ptr_Record == nullptr) {
+        return -P_EINVARG;
+    }
+    if (siz_Length < WAL_HEADER_SIZE) {
+        return 0;
+    }
+
+    /* Check payload length and record length */
+    const size_t siz_PayloadLen = BYTES_GetLe32(ptr_Src + WAL_OFFSET_LENGTH);
+    if (siz_PayloadLen < WAL_TYPE_SIZE || siz_PayloadLen > WAL_MAX_PAYLOAD_SIZE) {
+        return -P_EINVARG;
+    }
+    const size_t siz_RecordLen = WAL_HEADER_SIZE + siz_PayloadLen;
+    if (siz_Length < siz_RecordLen) {
+        return 0;
+    }
+
+    /* CRC32c verification */
+    const uint32_t u32_Crc =
+        WAL_Crc32c(ptr_Src + WAL_OFFSET_LENGTH, siz_RecordLen - WAL_OFFSET_LENGTH);
+    if (u32_Crc != BYTES_GetLe32(ptr_Src + WAL_OFFSET_CHECKSUM)) {
+        return -P_EINVARG;
+    }
+
+    ptr_Record->u64_Sequence = BYTES_GetLe64(ptr_Src + WAL_OFFSET_SEQUENCE);
+    ptr_Record->enm_Type     = static_cast<WAL_RecordType>(ptr_Src[WAL_HEADER_SIZE]);
+    ptr_Record->vec_Args.clear();
+
+    size_t siz_Offset = WAL_HEADER_SIZE + WAL_TYPE_SIZE;
+    while (siz_Offset < siz_RecordLen) {
+        if (siz_RecordLen - siz_Offset < WAL_ARG_LENGTH_SIZE) {
+            return -P_EINVARG;
+        }
+
+        const size_t siz_ArgLen = BYTES_GetLe32(ptr_Src + siz_Offset);
+        siz_Offset += WAL_ARG_LENGTH_SIZE;
+        if (siz_ArgLen > siz_RecordLen - siz_Offset) {
+            return -P_EINVARG;
+        }
+        ptr_Record->vec_Args.emplace_back(ptr_Src + siz_Offset, ptr_Src + siz_Offset + siz_ArgLen);
+        siz_Offset += siz_ArgLen;
+    }
+
+    return P_OK;
+}
+
 }  // namespace pumpkin::middlewares
