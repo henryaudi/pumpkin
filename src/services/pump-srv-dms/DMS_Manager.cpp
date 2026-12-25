@@ -594,6 +594,14 @@ int DMS_Append(middlewares::WAL_RecordType enm_Type, const std::vector<std::stri
     return P_OK;
 }
 
+const DMS_Config& DMS_GetConfig() {
+    return dms_str_config;
+}
+
+uint64_t DMS_GetSavedSequence() {
+    return dms_u64_savedSequence.load();
+}
+
 int DMS_GetStatus() {
     return dms_int_error.load();
 }
