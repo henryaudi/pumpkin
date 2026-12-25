@@ -20,7 +20,9 @@
 
 #include "services/pump-srv-net/NET_TcpServer.hpp"
 
+#include <fcntl.h>
 #include <poll.h>
+#include <unistd.h>
 
 #include <array>
 #include <cerrno>
@@ -47,6 +49,7 @@ constexpr size_t      NET_MAX_WRITE_BUFFER = 1024 * 1024;  // 1 MB
 constexpr size_t      NET_MAX_READ_BUFFER  = 1024 * 1024;  // 1 MB
 constexpr size_t      NET_WRITE_HIGH_WATER = 256 * 1024;   // 256 KB
 constexpr NetConnId_t NET_LISTEN_ID        = 0;            // The listening socket's connection ID
+constexpr NetConnId_t NET_WAKE_ID          = UINT64_MAX;   // The wake pipe's connection ID
 
 TcpServer*              net_ptr_server = nullptr;  // app's front door server, owned by NET
 std::atomic<TcpServer*> net_atm_server{nullptr};   // same server, for NET_StopServer()
@@ -59,6 +62,10 @@ NetReceiveHandler_t     net_fn_onReceive = nullptr;
 TcpServer::TcpServer(const NetServerConfig& str_NetConfig)
     : m_sz_bindIp(str_NetConfig.sz_BindIp), m_u16_port(str_NetConfig.u16_Port) {}
 
+TcpServer::~TcpServer() {
+    closeWakePipe();
+}
+
 int TcpServer::start() {
     if (m_obj_listen.isOpen()) {
         LOG_WRN("start() called on a server that is already started");
@@ -69,9 +76,15 @@ int TcpServer::start() {
        by default. Ignore it (SIG_IGN), so send() just returns with an error instead */
     std::signal(SIGPIPE, SIG_IGN);
 
-    const int int_Result = openListenSocket();
+    int int_Result = openWakePipe();
+
+    if (int_Result == P_OK) {
+        int_Result = openListenSocket();
+    }
+
     if (int_Result < 0) {
         m_obj_listen.close();
+        closeWakePipe();
     }
 
     return int_Result;
