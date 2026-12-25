@@ -27,6 +27,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <deque>
 #include <map>
 #include <string>
 
@@ -49,7 +50,7 @@ public:
 
     /**
      * @brief Closes the listening socket and all client connections (each TcpSocket closes its
-     *        own fd).
+     *        own fd) and wake the pipe.
      */
     ~TcpServer() = default;
 
@@ -104,6 +105,27 @@ public:
     int queue(NetConnId_t u64_ConnId, const std::string& sz_Data);
 
     /**
+     * @brief Queues bytes that must wait until release() reaches their sequence number. Bytes
+     *        queued later for the same client wait behind them, so its replies stay in order.
+     *
+     * @param u64_ConnId  The connection.
+     * @param sz_Data     The bytes to queue.
+     * @param u64_WaitSeq The sequence number to wait for; 0 = don't wait.
+     *
+     * @return Same as queue().
+     */
+    int queueHeld(NetConnId_t u64_ConnId, const std::string& sz_Data, uint64_t u64_WaitSeq);
+
+    /**
+     * @brief Lets run() send every held reply waiting for this sequence number or lower. Safe to
+     *        call from another thread, but only from one.
+     *
+     * @param u64_ReleasedSeq The highest sequence number that is now released. A value that isn't
+     *                        higher than the last one is ignored.
+     */
+    void release(uint64_t u64_ReleasedSeq);
+
+    /**
      * @brief Closes a connection once everything already queued is sent. Anything the client
      *        sent that was not used yet is dropped.
      *
@@ -121,15 +143,27 @@ public:
     uint16_t port() const;
 
 private:
-    struct Connection {
-        TcpSocket   obj_Socket;
-        std::string sz_ReadBuffer;
-        std::string sz_WriteBuffer;
-        bool        bol_PeerClosed      = false;
-        bool        bol_CloseAfterWrite = false;
+    /* A run of bytes in the write buffer that waits for release() */
+    struct HeldBytes {
+        size_t   siz_NumBytes = 0;
+        uint64_t u64_WaitSeq  = 0;
     };
 
+    struct Connection {
+        TcpSocket             obj_Socket;
+        std::string           sz_ReadBuffer;
+        std::string           sz_WriteBuffer;
+        size_t                siz_NumSendBytes = 0;
+        std::deque<HeldBytes> deq_HeldBytesQueue;
+        bool                  bol_PeerClosed      = false;
+        bool                  bol_CloseAfterWrite = false;
+    };
+
+    int  openWakePipe();
+    void closeWakePipe();
+    void drainWakePipe();
     int  openListenSocket();
+    void releaseHeld(Connection& str_Conn);
     void acceptConnections();
     int  readFrom(NetConnId_t u64_ConnId, Connection& str_Connection);
     int  writeTo(Connection& str_Connection);
@@ -143,6 +177,9 @@ private:
     NetConnId_t                       m_u64_nextConnId = 1;
     NetReceiveHandler_t               m_fn_onReceive   = nullptr;
     std::atomic<bool>                 m_atm_stopRequested{false};
+    std::atomic<uint64_t>             m_atm_releasedSeq{0};
+    int                               m_fd_wakRead   = -1;
+    int                               m_fd_wakeWrite = -1;
 };
 
 // ================================================================================================
@@ -195,6 +232,29 @@ int NET_Receive(NetConnId_t u64_ConnId, std::string** ptr_InBuff);
  *         -P_ERANGE if the bytes don't fit in the write buffer (nothing is queued).
  */
 int NET_Queue(NetConnId_t u64_ConnId, const std::string& sz_Data);
+
+/**
+ * @brief Queues bytes that wait for NET_Release() (see TcpServer::queueHeld()). Call it only from
+ *        the receive handler.
+ *
+ * @param u64_ConnId  The connection.
+ * @param sz_Data     The bytes to queue.
+ * @param u64_WaitSeq The sequence number to wait for; 0 = don't wait.
+ *
+ * @return P_OK; -P_ENOTINIT if no server exists; -P_EINVARG for an unknown or closing connection;
+ *         -P_ERANGE if the bytes don't fit in the write buffer (nothing is queued).
+ */
+int NET_QueueHeld(NetConnId_t u64_ConnId, const std::string& sz_Data, uint64_t u64_WaitSeq);
+
+/**
+ * @brief Lets the server send every held reply waiting for this sequence number or lower, and wakes
+ *        it to do so. Safe to call from one other thread, but not while NET_DeinitServer() runs.
+ *        Harmless if no server exists.
+ *
+ * @param u64_ReleasedSeq The highest sequence number that is now released (see
+ *                        TcpServer::release()).
+ */
+void NET_Release(uint64_t u64_ReleaseSeq);
 
 /**
  * @brief Closes a client once its queued bytes are sent.
