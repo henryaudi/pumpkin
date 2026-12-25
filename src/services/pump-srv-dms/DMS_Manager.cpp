@@ -72,7 +72,7 @@ uint64_t                dms_u64_nextSequence = 1;
 bool                    dms_bol_stop         = false;
 
 /* Shared among threads: atomic */
-std::atomic<uint64_t> dms_u64_savedSequence{0};
+std::atomic<uint64_t> dms_u64_savedSequence{0};  // Most recently saved sequence number
 std::atomic<int>      dms_int_error{P_OK};
 
 /* Used by the worker; by DMS_Init() and DMS_Deinit() while it isn't running */
@@ -433,7 +433,93 @@ void* dms_runWorker([[maybe_unused]] void* ptr_Unused) {
 
     return nullptr;
 }
-
 }  // namespace
+
+// ================================================================================================
+// GLOBAL SCOPE
+// ================================================================================================
+int DMS_SetDir(const char* sz_Dir) {
+    if (sz_Dir == nullptr || sz_Dir[0] == '\0') {
+        return -P_EINVARG;
+    }
+
+    dms_str_config.sz_Dir = sz_Dir;
+    return P_OK;
+}
+
+int DMS_SetSyncMode(DMS_SyncMode enm_SyncMode) {
+    dms_str_config.enm_SyncMode = enm_SyncMode;
+    return P_OK;
+}
+
+int DMS_ParseSyncMode(const char* sz_Text, DMS_SyncMode* ptr_Mode) {
+    if (sz_Text == nullptr || ptr_Mode == nullptr) {
+        return -P_EINVARG;
+    }
+
+    if (std::strcmp(sz_Text, "always") == 0) {
+        *ptr_Mode = DMS_SyncMode::SYNC_ALWAYS;
+    } else if (std::strcmp(sz_Text, "everysec") == 0) {
+        *ptr_Mode = DMS_SyncMode::SYNC_EVERYSEC;
+    } else if (std::strcmp(sz_Text, "no") == 0) {
+        *ptr_Mode = DMS_SyncMode::SYNC_NO;
+    } else {
+        return -P_EINVARG;
+    }
+    return P_OK;
+}
+
+int DMS_Init(const DMS_Config& str_Config, DMS_ptr_RecordHandler_t ptr_OnRecord) {
+    if (dms_fd_log != -1) {
+        LOG_WRN("DMS_Init() called while the log is already open");
+        return -P_EALREADY;
+    }
+    if (ptr_OnRecord == nullptr) {
+        LOG_ERR("DMS_Init() called with a NULL record handler");
+        return -P_EINVARG;
+    }
+
+    /* Set up the DMS */
+    dms_enm_syncMode     = str_Config.enm_SyncMode;
+    dms_u64_nextSequence = 1;
+    dms_bol_stop         = false;
+    dms_bol_needsSync    = false;
+    dms_obj_lastSync     = std::chrono::steady_clock::now();
+    dms_vec_pending.clear();
+    dms_u64_savedSequence.store(0);
+    dms_int_error.store(P_OK);
+
+    if (str_Config.sz_Dir.empty()) {
+        LOG_INF("persistence is off; use --dir to turn it on");
+        return P_OK;
+    }
+
+    /* Open the log file */
+    const std::string sz_Path = str_Config.sz_Dir + "/" + DMS_LOG_FILE_NAME;
+    LOG_INF("opening %s", sz_Path.c_str());
+
+    const int fd_Log = open(sz_Path.c_str(), O_RDWR | O_CREAT | O_APPEND | O_CLOEXEC, 0600);
+    if (fd_Log == -1) {
+        return dms_reportErrno("open(log)");
+    }
+
+    /* X-lock the log file */
+    if (flock(fd_Log, LOCK_EX | LOCK_NB) == -1) {
+        const int int_Ret = dms_reportErrno("flock() (is another server using this directory?)");
+        close(fd_Log);
+        return int_Ret;
+    }
+
+    const int int_Ret = dms_loadLog(fd_Log, str_Config.sz_Dir, ptr_OnRecord);
+    if (int_Ret < 0) {
+        close(fd_Log);
+        return int_Ret;
+    }
+
+    dms_u64_savedSequence.store(dms_u64_nextSequence - 1);
+    dms_fd_log = fd_Log;
+
+    return P_OK;
+}
 
 }  // namespace pumpkin::services
