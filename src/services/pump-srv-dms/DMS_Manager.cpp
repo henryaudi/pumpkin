@@ -583,6 +583,7 @@ int DMS_Append(middlewares::WAL_RecordType enm_Type, const std::vector<std::stri
     const int int_Ret =
         middlewares::WAL_EncodeRecord(dms_u64_nextSequence, enm_Type, vec_Args, &dms_vec_pending);
     if (int_Ret < 0) {
+        dms_obj_mutex.unlock();
         LOG_ERR("change could not be queued: %s", STAT_ToString(-int_Ret));
         return int_Ret;
     }
