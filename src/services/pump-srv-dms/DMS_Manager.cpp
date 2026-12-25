@@ -522,4 +522,109 @@ int DMS_Init(const DMS_Config& str_Config, DMS_ptr_RecordHandler_t ptr_OnRecord)
     return P_OK;
 }
 
+int DMS_Run(DMS_ptr_SavedHandler_t ptr_OnSaved) {
+    if (ptr_OnSaved == nullptr) {
+        LOG_ERR("DMS_Run() called with a NULL handler");
+        return -P_EINVARG;
+    }
+    if (dms_fd_log == -1) {
+        return P_OK;
+    }
+    if (dms_bol_running) {
+        LOG_WRN("DMS_Run() called while the disk worker is already running");
+        return -P_EALREADY;
+    }
+
+    dms_ptr_onSaved = ptr_OnSaved;
+
+    const int int_Error = pthread_create(&dms_obj_worker, nullptr, dms_runWorker, nullptr);
+    if (int_Error != 0) {
+        LOG_ERR("pthread_create() failed: %s (errno %d)", std::strerror(int_Error), int_Error);
+        return -STAT_MapErrno(int_Error);
+    }
+
+    dms_bol_running = true;
+    return P_OK;
+}
+
+int DMS_CheckReady() {
+    if (dms_fd_log == -1) {
+        return P_OK;
+    }
+    const int int_Error = dms_int_error.load();
+    if (int_Error != P_OK) {
+        return int_Error;
+    }
+
+    size_t siz_Pending = 0;
+    dms_obj_mutex.lock();
+    siz_Pending = dms_vec_pending.size();
+    dms_obj_mutex.unlock();
+
+    return (siz_Pending < DMS_MAX_PENDING_SIZE) ? P_OK : -P_ENOMEM;
+}
+
+int DMS_Append(middlewares::WAL_RecordType enm_Type, const std::vector<std::string>& vec_Args,
+               uint64_t* ptr_Sequence) {
+    if (ptr_Sequence == nullptr) {
+        return -P_EINVARG;
+    }
+
+    *ptr_Sequence = 0;
+    if (dms_fd_log == -1) {
+        return P_OK;
+    }
+    const int int_Error = dms_int_error.load();
+    if (int_Error != P_OK) {
+        return int_Error;
+    }
+
+    dms_obj_mutex.lock();
+    const int int_Ret =
+        middlewares::WAL_EncodeRecord(dms_u64_nextSequence, enm_Type, vec_Args, &dms_vec_pending);
+    if (int_Ret < 0) {
+        LOG_ERR("change could not be queued: %s", STAT_ToString(-int_Ret));
+        return int_Ret;
+    }
+    *ptr_Sequence = dms_u64_nextSequence++;
+    dms_obj_mutex.unlock();
+
+    dms_obj_wakeWorker.notify_one();
+    return P_OK;
+}
+
+int DMS_GetStatus() {
+    return dms_int_error.load();
+}
+
+void DMS_Deinit() {
+    if (dms_fd_log == -1) {
+        return;
+    }
+
+    if (dms_bol_running) {
+        dms_obj_mutex.lock();
+        dms_bol_stop = true;
+        dms_obj_mutex.unlock();
+
+        dms_obj_wakeWorker.notify_one();
+        pthread_join(dms_obj_worker, nullptr);
+        dms_bol_running = false;
+    }
+
+    if (dms_int_error.load() == P_OK) {
+        const int int_Ret = dms_saveBatch(dms_vec_pending, true);
+        if (int_Ret < 0) {
+            LOG_CRT("the last changes may not be on disk");
+            dms_int_error.store(int_Ret);
+            goto deinit_cleanup;
+        }
+        dms_u64_savedSequence.store(dms_u64_nextSequence - 1);
+    }
+deinit_cleanup:
+    close(dms_fd_log);
+    dms_fd_log = -1;
+    dms_vec_pending.clear();
+}
+
 }  // namespace pumpkin::services
