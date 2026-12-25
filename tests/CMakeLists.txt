@@ -98,6 +98,18 @@ target_link_libraries(pump-srv-cms-tests PRIVATE
     GTest::gtest_main)
 gtest_discover_tests(pump-srv-cms-tests)
 
+# ---- pump-srv-dms (real files in a temporary directory) ----
+add_executable(pump-srv-dms-tests
+    services/pump-srv-dms/DMS_ManagerTest.cpp)
+target_link_libraries(pump-srv-dms-tests PRIVATE
+    pump::srv-dms
+    pump::log
+    pump::stat
+    pumpkin::warnings
+    GTest::gtest_main
+    Threads::Threads)
+gtest_discover_tests(pump-srv-dms-tests)
+
 # ---- pump-app-pdo (NET + PDO + PWP + CDE over real TCP on 127.0.0.1) ----
 add_executable(pump-app-pdo-tests
     applications/pump-app-pdo/PDO_OrchestratorTest.cpp)
