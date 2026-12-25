@@ -42,7 +42,7 @@ struct DMS_Config {
 };
 
 /**
- * @brief Applies one recorvered change.
+ * @brief Applies one recovered change.
  *
  * @param str_Record The recovered WAL record to be applied.
  *
@@ -59,6 +59,8 @@ typedef void (*DMS_ptr_SavedHandler_t)();
 
 /**
  * @brief Sets the directory the log is kept in. It must already exist.
+ *
+ * @param sz_Dir The path of the directory.
  *
  * @return P_OK; -P_EINVARG for a NULL or empty path.
  */

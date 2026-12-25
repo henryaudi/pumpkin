@@ -101,12 +101,9 @@ int dms_reportErrno(const char* sz_Action) {
  */
 int dms_syncFile(int fd_File) {
 #ifdef __APPLE__
-    /* macOS developer note for sync: "Note that while fsync() will flush all data from the host to
-       the drive (i.e. the "permanent storage device"), the drive itself may not physi-cally
-       physically cally write the data to the platters for quite some time and it may be written in
-       an out-of-order sequence."
-       F_FULLFSYNC forces data into permanent storage at the time of the call."
-    */
+    /* On macOS fsync() only hands the data to the drive, which may keep it in its own cache for a
+       while. F_FULLFSYNC also makes the drive write that cache out. Some filesystems don't
+       support it; fsync() is the best we can do there */
     if (fcntl(fd_File, F_FULLFSYNC) == 0) {
         return P_OK;
     }
@@ -186,6 +183,15 @@ int dms_createLog(int fd_Log, const std::string& sz_Dir) {
     return int_Ret;
 }
 
+/**
+ * @brief Checks that a log starts with the Pumpkin magic and a version this build can read. Logs
+ *        the reason if it doesn't.
+ *
+ * @param ptr_Data Pointer to the start of the log file's contents.
+ * @param siz_Size The number of bytes at ptr_Data.
+ *
+ * @return true if the header is valid, false otherwise.
+ */
 bool dms_isValidHeader(const uint8_t* ptr_Data, size_t siz_Size) {
     if (siz_Size < DMS_FILE_HEADER_SIZE) {
         LOG_CRT("%s is too short to hold a header", DMS_LOG_FILE_NAME);
@@ -414,7 +420,7 @@ bool dms_takeBatch(std::vector<uint8_t>* ptr_Batch, uint64_t* ptr_LastSequence) 
  */
 void* dms_runWorker([[maybe_unused]] void* ptr_Unused) {
     std::vector<uint8_t> vec_Batch;
-    uint64_t             u64_LastSequence;
+    uint64_t             u64_LastSequence = 0;
 
     while (dms_takeBatch(&vec_Batch, &u64_LastSequence)) {
         const int int_Ret = dms_saveBatch(vec_Batch, dms_isSyncDue());
