@@ -178,7 +178,7 @@ private:
     NetReceiveHandler_t               m_fn_onReceive   = nullptr;
     std::atomic<bool>                 m_atm_stopRequested{false};
     std::atomic<uint64_t>             m_atm_releasedSeq{0};
-    int                               m_fd_wakRead   = -1;
+    int                               m_fd_wakeRead   = -1;
     int                               m_fd_wakeWrite = -1;
 };
 
