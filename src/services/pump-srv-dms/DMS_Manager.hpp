@@ -146,6 +146,13 @@ int DMS_Append(middlewares::WAL_RecordType enm_Type, const std::vector<std::stri
 uint64_t DMS_GetSavedSequence();
 
 /**
+ * @brief Tells if saving still works. A failure is final.
+ *
+ * @return P_OK, also if persistence is off; the negative P_E* code that stopped saving otherwise.
+ */
+int DMS_GetStatus();
+
+/**
  * @brief Stops the disk worker, saves and syncs what is left, then closes the log. Harmless if it
  *        isn't open. No other thread may be using DMS.
  */
