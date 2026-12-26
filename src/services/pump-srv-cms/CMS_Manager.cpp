@@ -22,6 +22,7 @@
 
 #include <arpa/inet.h>
 #include <netinet/in.h>
+#include <sys/stat.h>
 
 #include <cstdint>
 #include <cstdio>
@@ -30,6 +31,7 @@
 
 #include "common/log/logger.hpp"
 #include "common/stat/status.hpp"
+#include "services/pump-srv-dms/DMS_Manager.hpp"
 #include "services/pump-srv-net/NET_ServerConfig.hpp"
 
 LOG_MODULE_REGISTER(CMS, LOG_LEVEL_DBG)
@@ -134,21 +136,80 @@ int cms_validateLogLevel(const char* sz_Val) {
 }
 
 /**
+ * @brief Applies --dir.
+ *
+ * @param sz_DirPath The directory.
+ *
+ * @return P_OK, or a negative P_E* code.
+ */
+int cms_applyDir(const char* sz_DirPath) {
+    return DMS_SetDir(sz_DirPath);
+}
+
+/**
+ * @brief Applies --fsync.
+ *
+ * @param sz_ModeName The sync mode's name.
+ *
+ * @return P_OK, or a negative P_E* code.
+ */
+int cms_applySyncMode(const char* sz_ModeName) {
+    DMS_SyncMode enm_SyncMode = DMS_SyncMode::SYNC_EVERYSEC;
+    const int int_Ret = DMS_ParseSyncMode(sz_ModeName, &enm_SyncMode);
+    return (int_Ret < 0) ? int_Ret : DMS_SetSyncMode(enm_SyncMode);
+}
+
+/**
+ * @brief Checks that --dir names a directory that exists. DMS finds out later if it isn't writable.
+ *
+ * @param sz_DirPath The directory.
+ *
+ * @return P_OK, or -P_EINVARG.
+ */
+int cms_validateDir(const char* sz_DirPath) {
+    struct stat str_DirStat{};
+    return (stat(sz_DirPath, &str_DirStat) == 0 && S_ISDIR(str_DirStat.st_mode)) ? P_OK
+                                                                                 : -P_EINVARG;
+}
+
+/**
+ * @brief Checks that --fsync names a sync mode.
+ *
+ * @param sz_ModeName The sync mode's name.
+ *
+ * @return P_OK, or -P_EINVARG.
+ */
+int cms_validateSyncMode(const char* sz_ModeName) {
+    DMS_SyncMode enm_Unused = DMS_SyncMode::SYNC_EVERYSEC;
+    return DMS_ParseSyncMode(sz_ModeName, &enm_Unused);
+}
+
+/**
  * @brief Array of all command-line options the program accepts.
  */
+// clang-format off
 constexpr CmsOption CMS_OPTIONS[] = {
     /* bind IP address */
     {"--bind", "<ipv4>", "address to listen on (default 127.0.0.1; 0.0.0.0 = all interfaces)",
      cms_applyBindIp, cms_validateBindIp},
 
     /* port number */
-    {"--port", "<0-65535>", "port to listen on (default 7379; 0 = any free port)", cms_applyPort,
-     cms_validatePort},
+    {"--port", "<0-65535>", "port to listen on (default 7379; 0 = any free port)",
+     cms_applyPort, cms_validatePort},
 
     /* log level */
     {"--loglevel", "<level>", "none, critical, error, warn, info, debug, trace (default info)",
      cms_applyLogLevel, cms_validateLogLevel},
+
+    /* data directory */
+    {"--dir", "<path>", "existing directory to save data in (default: data is not saved)",
+     cms_applyDir, cms_validateDir},
+
+    /* sync mode */
+    {"--fsync", "<mode>", "force data onto the disk: always, everysec, no (default everysec)",
+     cms_applySyncMode, cms_validateSyncMode},
 };
+// clang-format on
 
 /**
  * @brief Find a CmsOption by its command-line flag.
