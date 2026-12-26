@@ -8,6 +8,7 @@ target_link_libraries(pump-srv-cms
     PUBLIC
         pump::srv-net        # CMS configures NET; its users always need NET too
     PRIVATE
+        pump::srv-dms
         pump::log
         pump::stat
         pumpkin::warnings)

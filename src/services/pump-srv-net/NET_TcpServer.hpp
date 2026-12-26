@@ -52,7 +52,7 @@ public:
      * @brief Closes the listening socket and all client connections (each TcpSocket closes its
      *        own fd) and wake the pipe.
      */
-    ~TcpServer() = default;
+    ~TcpServer();
 
     TcpServer(const TcpServer&)            = delete;
     TcpServer& operator=(const TcpServer&) = delete;

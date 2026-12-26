@@ -33,6 +33,7 @@
 #include "common/stat/status.hpp"
 #include "pumpkin-common/APP_Banner.hpp"
 #include "services/pump-srv-cms/CMS_Manager.hpp"
+#include "services/pump-srv-dms/DMS_Manager.hpp"
 #include "services/pump-srv-net/NET_TcpServer.hpp"
 
 LOG_MODULE_REGISTER(SRV, LOG_LEVEL_INF)
@@ -72,6 +73,12 @@ void srv_printStartupInfo() {
     std::printf("  %sStop with Ctrl+C%s\n\n", sz_Dim, sz_Reset);
     std::fflush(stdout);
 }
+
+void srv_shutdown() {
+    pumpkin::services::DMS_Deinit();
+    pumpkin::services::NET_DeinitServer();
+    pumpkin::applications::PDO_Deinit();
+}
 }  // namespace
 
 int main(int argc, char* argv[]) {
@@ -88,9 +95,18 @@ int main(int argc, char* argv[]) {
     if (pumpkin::applications::PDO_Init(&obj_Store) < 0) {
         return EXIT_FAILURE;
     }
+    if (pumpkin::services::DMS_Init(pumpkin::services::DMS_GetConfig(),
+                                    pumpkin::applications::PDO_OnRecover) < 0) {
+        srv_shutdown();
+        return EXIT_FAILURE;
+    }
     if (pumpkin::services::NET_Init(pumpkin::services::NET_GetServerConfig(),
                                     pumpkin::applications::PDO_OnReceive) < 0) {
-        pumpkin::applications::PDO_Deinit();
+        srv_shutdown();
+        return EXIT_FAILURE;
+    }
+    if (pumpkin::services::DMS_Run(pumpkin::applications::PDO_OnSaved) < 0) {
+        srv_shutdown();
         return EXIT_FAILURE;
     }
 
@@ -101,8 +117,8 @@ int main(int argc, char* argv[]) {
 
     /* Shutdown sequence: reverse order of initialization */
     LOG_INF("shutting down");
-    pumpkin::services::NET_DeinitServer();
-    pumpkin::applications::PDO_Deinit();
+    srv_shutdown();
 
-    return (int_Ret == P_OK) ? EXIT_SUCCESS : EXIT_FAILURE;
+    const bool bol_IsAllSaved = pumpkin::services::DMS_GetStatus() == P_OK;
+    return (int_Ret == P_OK && bol_IsAllSaved) ? EXIT_SUCCESS : EXIT_FAILURE;
 }

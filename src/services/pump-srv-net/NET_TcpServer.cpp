@@ -21,7 +21,6 @@
 #include "services/pump-srv-net/NET_TcpServer.hpp"
 
 #include <fcntl.h>
-#include <mach/mach_types.h>
 #include <poll.h>
 #include <unistd.h>
 
@@ -360,6 +359,7 @@ void TcpServer::releaseHeld(Connection& str_Conn) {
     const uint64_t u64_ReleaseSeq = m_atm_releasedSeq.load();
     while (!str_Conn.deq_HeldBytesQueue.empty() &&
            str_Conn.deq_HeldBytesQueue.front().u64_WaitSeq <= u64_ReleaseSeq) {
+        str_Conn.siz_NumSendBytes += str_Conn.deq_HeldBytesQueue.front().siz_NumBytes;
         str_Conn.deq_HeldBytesQueue.pop_front();
     }
 }
