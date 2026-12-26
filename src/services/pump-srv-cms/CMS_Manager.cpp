@@ -155,7 +155,7 @@ int cms_applyDir(const char* sz_DirPath) {
  */
 int cms_applySyncMode(const char* sz_ModeName) {
     DMS_SyncMode enm_SyncMode = DMS_SyncMode::SYNC_EVERYSEC;
-    const int int_Ret = DMS_ParseSyncMode(sz_ModeName, &enm_SyncMode);
+    const int    int_Ret      = DMS_ParseSyncMode(sz_ModeName, &enm_SyncMode);
     return (int_Ret < 0) ? int_Ret : DMS_SetSyncMode(enm_SyncMode);
 }
 

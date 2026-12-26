@@ -254,7 +254,7 @@ void PDO_OnSaved() {
         services::NET_StopServer();
         return;
     }
-    
+
     services::NET_Release(services::DMS_GetSavedSequence());
 }
 

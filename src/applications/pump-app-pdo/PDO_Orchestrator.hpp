@@ -22,8 +22,8 @@
 #define PUMPKIN_PDO_ORCHESTRATOR_HPP_
 
 #include "applications/pump-app-eng/ENG_KvStore.hpp"
-#include "services/pump-srv-net/NET_TcpServer.hpp"
 #include "middlewares/pump-mid-wal/WAL_Codec.hpp"
+#include "services/pump-srv-net/NET_TcpServer.hpp"
 
 namespace pumpkin::applications {
 
