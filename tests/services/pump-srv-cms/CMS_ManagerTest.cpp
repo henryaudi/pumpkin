@@ -28,6 +28,7 @@
 
 #include "common/log/logger.hpp"
 #include "common/stat/status.hpp"
+#include "services/pump-srv-dms/DMS_Manager.hpp"
 #include "services/pump-srv-net/NET_ServerConfig.hpp"
 
 namespace pumpkin::services {
@@ -52,6 +53,7 @@ protected:
     void TearDown() override {
         NET_SetPort(NET_DEFAULT_PORT);
         NET_SetBindIp(NET_DEFAULT_BIND_IP);
+        DMS_SetSyncMode(DMS_SyncMode::SYNC_EVERYSEC);
         LOG_Init("info");
     }
 };
@@ -76,6 +78,17 @@ TEST_F(CmsManagerTest, PortZeroIsAllowed) {
 TEST_F(CmsManagerTest, LogLevelReachesLog) {
     EXPECT_EQ(cms_run({"--loglevel", "debug"}), P_OK);
     EXPECT_EQ(cms_run({"--loglevel", "loud"}), -P_EINVARG);  // not a level name
+}
+
+TEST_F(CmsManagerTest, DiskOptionsReachDms) {
+    const std::string sz_Dir = ::testing::TempDir();
+    ASSERT_EQ(cms_run({"--dir", sz_Dir, "--fsync", "always"}), P_OK);
+    EXPECT_EQ(DMS_GetConfig().sz_Dir, sz_Dir);
+    EXPECT_EQ(DMS_GetConfig().enm_SyncMode, DMS_SyncMode::SYNC_ALWAYS);
+
+    EXPECT_EQ(cms_run({"--dir", sz_Dir + "/missing"}), -P_EINVARG);
+    EXPECT_EQ(cms_run({"--fsync", "sometimes"}), -P_EINVARG);
+    EXPECT_EQ(DMS_GetConfig().sz_Dir, sz_Dir);  // errors change nothing
 }
 
 TEST_F(CmsManagerTest, UnknownAndBareArgumentsAreErrors) {

@@ -94,6 +94,9 @@ add_executable(pump-srv-cms-tests
     services/pump-srv-cms/CMS_ManagerTest.cpp)
 target_link_libraries(pump-srv-cms-tests PRIVATE
     pump::srv-cms
+    pump::srv-dms
+    pump::log
+    pump::stat
     pumpkin::warnings
     GTest::gtest_main)
 gtest_discover_tests(pump-srv-cms-tests)
@@ -115,6 +118,7 @@ add_executable(pump-app-pdo-tests
     applications/pump-app-pdo/PDO_OrchestratorTest.cpp)
 target_link_libraries(pump-app-pdo-tests PRIVATE
     pump::app-pdo
+    pump::srv-dms
     pump::srv-pwp
     pump::log
     pump::stat

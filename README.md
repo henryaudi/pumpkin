@@ -3,8 +3,8 @@
 A simple, scalable in-memory key-value store in C++20, built step by step towards a multicore,
 persistent design.
 
-> **Status: early development.** Pumpkin currently runs as a single-threaded server with an
-> in-memory store. Multicore execution and persistence are planned (see [Roadmap](#roadmap)).
+> **Status: early development.** Pumpkin currently handles requests on a single thread, with an
+> in-memory store that can be saved to disk. Snapshots and multicore execution are planned.
 
 ## Features
 
@@ -12,6 +12,7 @@ persistent design.
 - **Text protocol** for debugging: one request per line, usable with `nc`
 - **Binary protocol (PBWP v1)** codec: length-prefixed frames, binary-safe keys and values,
   request ids, pipelining (server integration in progress)
+- **Persistence** (optional): changes are logged to disk and restored on restart
 - **`pumpkin-cli`**: interactive or one-shot command-line client
 - **Non-blocking networking** with `poll()`, pipelining, backpressure and half-close handling
 - **Structured logging** (spdlog) with per-module levels; values are never logged
@@ -50,6 +51,15 @@ Or run a single request: `./build/debug/apps/pumpkin-cli GET name`. The text pro
 
 Stop the server with Ctrl+C. Both programs take `--port` (and `--help`) to use another port.
 
+Data is only kept in memory by default. To save it, give the server an existing directory:
+
+```sh
+mkdir -p ~/pumpkin-data
+./build/debug/apps/pumpkin-server --dir ~/pumpkin-data
+```
+
+`--fsync` sets how often changes are forced onto the disk: `always` (before every `OK`), `everysec` (the default; a power cut can lose about the last second) or `no` (left to the OS).
+
 ## Development
 
 ```sh
@@ -66,12 +76,14 @@ through pull requests; `dev` → `stage` → `prod`.
 
 ```
 apps/                       pumpkin-server, pumpkin-cli
-src/common/                 log (logging), stat (status codes)
+src/common/                 bytes (byte order), log (logging), stat (status codes)
 src/applications/           pump-app-eng (key-value store), pump-app-pdo (orchestration),
                             pump-app-api (client API)
-src/middlewares/            pump-mid-pbwp (binary protocol framing)
+src/middlewares/            pump-mid-pbwp (binary protocol framing),
+                            pump-mid-wal (log record format)
 src/services/               pump-srv-net (networking), pump-srv-pwp (wire protocol),
-                            pump-srv-cde (request dispatch), pump-srv-cms (configuration)
+                            pump-srv-cde (request dispatch), pump-srv-cms (configuration),
+                            pump-srv-dms (saving to disk)
 docs/protocols/             protocol specifications
 scripts/                    smoke and load tests against a running server
 tests/                      unit and integration tests, mirroring src/

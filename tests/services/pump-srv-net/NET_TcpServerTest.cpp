@@ -25,13 +25,17 @@
 #include <arpa/inet.h>
 #include <gtest/gtest.h>
 #include <netinet/in.h>
+#include <poll.h>
 #include <sys/socket.h>
 #include <sys/time.h>
 #include <unistd.h>
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstdint>
+#include <cstdlib>
+#include <ctime>
 #include <string>
 #include <thread>
 
@@ -166,6 +170,37 @@ void net_hugeSendHandler(NetConnId_t u64_ConnId) {
     ptr_InBuff->clear();
     const int int_Ret = NET_Queue(u64_ConnId, std::string(2 * 1024 * 1024, 'x'));
     NET_Queue(u64_ConnId, (int_Ret == -P_ERANGE) ? "REFUSED\n" : "QUEUED\n");
+}
+
+/* Echoes one line per call. A line "<number> <text>" is held until that number is released; the
+   line "bye" also closes the client */
+void net_heldEchoHandler(NetConnId_t u64_ConnId) {
+    std::string* ptr_InBuff = nullptr;
+    if (NET_Receive(u64_ConnId, &ptr_InBuff) < 0) {
+        return;
+    }
+    const size_t siz_End = ptr_InBuff->find('\n');
+    if (siz_End == std::string::npos) {
+        return;
+    }
+    const std::string sz_Line = ptr_InBuff->substr(0, siz_End + 1);
+    ptr_InBuff->erase(0, siz_End + 1);
+    NET_QueueHeld(u64_ConnId, sz_Line, std::strtoull(sz_Line.c_str(), nullptr, 10));
+    if (sz_Line == "bye\n") {
+        NET_Close(u64_ConnId);
+    }
+}
+
+/**
+ * @brief Tells if nothing arrives for a while.
+ *
+ * @param fd_Socket The connected socket.
+ *
+ * @return true if there is nothing to read after 150 ms.
+ */
+bool net_staysQuiet(int fd_Socket) {
+    pollfd str_PollFd{fd_Socket, POLLIN, 0};
+    return poll(&str_PollFd, 1, 150) == 0;
 }
 
 /* Runs the app's server on a free port in a background thread, with the handler a test picks */
@@ -410,6 +445,115 @@ TEST_F(NetRunningTest, HalfClosedClientIsClosedAfterReplies) {
     /* After the last reply, the server closes its side too: recv() reports end of stream */
     std::array<char, 16> arr_Buffer;
     EXPECT_EQ(recv(fd_Client, arr_Buffer.data(), arr_Buffer.size(), 0), 0);
+    close(fd_Client);
+}
+
+// ---- Held replies -------------------------------------------------------------------------------
+
+TEST_F(NetRunningTest, HeldReplyWaitsForItsRelease) {
+    startWith(net_heldEchoHandler);
+    const int fd_Client = connectClient();
+    ASSERT_NE(fd_Client, -1);
+
+    net_sendAll(fd_Client, "1 a\n2 b\n");
+    EXPECT_TRUE(net_staysQuiet(fd_Client));
+    NET_Release(1);
+    EXPECT_EQ(net_readLines(fd_Client, 1), "1 a\n");
+    EXPECT_TRUE(net_staysQuiet(fd_Client));
+    NET_Release(2);
+    NET_Release(1);  // lower: ignored
+    EXPECT_EQ(net_readLines(fd_Client, 1), "2 b\n");
+
+    /* Already released: goes at once */
+    net_sendAll(fd_Client, "2 c\n");
+    EXPECT_EQ(net_readLines(fd_Client, 1), "2 c\n");
+    close(fd_Client);
+}
+
+TEST_F(NetRunningTest, LaterRepliesWaitBehindAHeldOne) {
+    startWith(net_heldEchoHandler);
+    const int fd_Client = connectClient();
+    const int fd_Other  = connectClient();
+    ASSERT_NE(fd_Client, -1);
+    ASSERT_NE(fd_Other, -1);
+
+    net_sendAll(fd_Client, "x\n5 a\ny\n");
+    EXPECT_EQ(net_readLines(fd_Client, 1), "x\n");
+    EXPECT_TRUE(net_staysQuiet(fd_Client));
+
+    /* Only this client waits */
+    net_sendAll(fd_Other, "z\n");
+    EXPECT_EQ(net_readLines(fd_Other, 1), "z\n");
+
+    NET_Release(5);
+    EXPECT_EQ(net_readLines(fd_Client, 2), "5 a\ny\n");
+    close(fd_Client);
+    close(fd_Other);
+}
+
+TEST_F(NetRunningTest, ClosingClientsStillGetHeldReplies) {
+    startWith(net_heldEchoHandler);
+    const int fd_Closed     = connectClient();  // closed by the handler
+    const int fd_HalfClosed = connectClient();  // the client closes its sending side
+    ASSERT_NE(fd_Closed, -1);
+    ASSERT_NE(fd_HalfClosed, -1);
+
+    net_sendAll(fd_Closed, "1 a\nbye\n");
+    net_sendAll(fd_HalfClosed, "1 b\n");
+    shutdown(fd_HalfClosed, SHUT_WR);
+
+    EXPECT_TRUE(net_staysQuiet(fd_Closed));
+    EXPECT_TRUE(net_staysQuiet(fd_HalfClosed));
+
+    /* Asking for one line more than there is reads until the server closes */
+    NET_Release(1);
+    EXPECT_EQ(net_readLines(fd_Closed, 3), "1 a\nbye\n");
+    EXPECT_EQ(net_readLines(fd_HalfClosed, 2), "1 b\n");
+    close(fd_Closed);
+    close(fd_HalfClosed);
+}
+
+TEST_F(NetRunningTest, ReleaseWakesTheServer) {
+    startWith(net_heldEchoHandler);
+    const int fd_Client = connectClient();
+    ASSERT_NE(fd_Client, -1);
+
+    /* Without the wake-up, each release would wait for the 100 ms poll() timeout */
+    std::chrono::steady_clock::duration obj_Waited{};
+    for (uint64_t i = 1; i <= 20; i++) {
+        const std::string sz_Line = std::to_string(i) + " a\n";
+        net_sendAll(fd_Client, sz_Line);
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));  // let the server fall asleep
+        const auto obj_Start = std::chrono::steady_clock::now();
+        NET_Release(i);
+        ASSERT_EQ(net_readLines(fd_Client, 1), sz_Line);
+        obj_Waited += std::chrono::steady_clock::now() - obj_Start;
+    }
+    EXPECT_LT(obj_Waited, std::chrono::milliseconds(500));
+
+    /* Then it must sleep again, not keep waking for the same releases */
+    const std::clock_t obj_CpuBefore = std::clock();
+    EXPECT_TRUE(net_staysQuiet(fd_Client));
+    EXPECT_LT(std::clock() - obj_CpuBefore, CLOCKS_PER_SEC / 20);  // 50 ms of the 150 ms
+    close(fd_Client);
+}
+
+TEST_F(NetRunningTest, HeldRepliesPauseReadingUntilReleased) {
+    startWith(net_heldEchoHandler);
+    const int fd_Client = connectClient();
+    ASSERT_NE(fd_Client, -1);
+
+    /* 600 KB of held replies: over the 256 KB at which the server stops handling input */
+    const std::string sz_Line = "1 " + std::string(997, 'v') + "\n";
+    std::string       sz_All;
+    for (int i = 0; i < 600; i++) {
+        sz_All += sz_Line;
+    }
+    std::thread thr_Sender([&] { net_sendAll(fd_Client, sz_All); });
+    EXPECT_TRUE(net_staysQuiet(fd_Client));
+    NET_Release(1);
+    EXPECT_EQ(net_readLines(fd_Client, 600), sz_All);
+    thr_Sender.join();
     close(fd_Client);
 }
 
