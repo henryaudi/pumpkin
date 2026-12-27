@@ -8,7 +8,9 @@ target_link_libraries(pump-app-pdo
     PUBLIC
         pump::app-eng        # PDO_Init takes a KvStore*
         pump::srv-net        # PDO_OnReceive takes a NetConnId_t
+        pump::mid-wal        # PDO_OnRecover takes a WAL_Record
     PRIVATE
+        pump::srv-dms
         pump::srv-pwp
         pump::srv-cde
         pump::log

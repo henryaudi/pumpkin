@@ -1,7 +1,7 @@
 include(GNUInstallDirs)
 
 add_executable(pumpkin-server pumpkin-server/main.cpp)
-target_link_libraries(pumpkin-server PRIVATE pump::srv-cms pump::app-pdo pumpkin::warnings)
+target_link_libraries(pumpkin-server PRIVATE pump::srv-cms pump::srv-dms pump::app-pdo pumpkin::warnings)
 target_include_directories(pumpkin-server PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(pumpkin-server PRIVATE PUMPKIN_VERSION="${PROJECT_VERSION}")
 

@@ -26,18 +26,23 @@
 #include <arpa/inet.h>
 #include <gtest/gtest.h>
 #include <netinet/in.h>
+#include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/time.h>
 #include <unistd.h>
 
 #include <algorithm>
 #include <array>
+#include <csignal>
 #include <cstdint>
+#include <cstdlib>
+#include <filesystem>
 #include <string>
 #include <thread>
 
 #include "common/log/logger.hpp"
 #include "common/stat/status.hpp"
+#include "services/pump-srv-dms/DMS_Manager.hpp"
 #include "services/pump-srv-pwp/PWP_Codec.hpp"
 
 namespace pumpkin::applications {
@@ -342,6 +347,134 @@ TEST_F(PdoFrontDoorTest, ReceiveWithoutInitClosesTheClient) {
 
     EXPECT_NE(fd_Client, -1);
     EXPECT_EQ(ssiz_Read, 0);  // closed with no reply
+}
+
+// ---- Persistence --------------------------------------------------------------------------------
+
+/* Runs DMS + NET + PDO on one directory. A test can stop and start them again with an empty store
+ */
+class PdoPersistenceTest : public ::testing::Test {
+protected:
+    void SetUp() override {
+        LOG_Init("info");
+        std::string sz_Template = ::testing::TempDir() + "pump-pdo-XXXXXX";
+        ASSERT_NE(mkdtemp(sz_Template.data()), nullptr);
+        m_str_config.sz_Dir       = sz_Template;
+        m_str_config.enm_SyncMode = services::DMS_SyncMode::SYNC_ALWAYS;
+    }
+
+    void TearDown() override {
+        stopServer();
+        if (!m_str_config.sz_Dir.empty()) {
+            std::filesystem::remove_all(m_str_config.sz_Dir);
+        }
+    }
+
+    /** @brief Starts the modules in the same order as main(). */
+    void startServer() {
+        m_obj_store = KvStore();
+        ASSERT_EQ(PDO_Init(&m_obj_store), P_OK);
+        ASSERT_EQ(services::DMS_Init(m_str_config, PDO_OnRecover), P_OK);
+        ASSERT_EQ(services::NET_Init(pdo_configOnPort(0), PDO_OnReceive), P_OK);
+        ASSERT_EQ(services::NET_GetPort(&m_u16_port), P_OK);
+        ASSERT_EQ(services::DMS_Run(PDO_OnSaved), P_OK);
+        m_thr_server = std::thread([] { services::NET_RunServer(); });
+    }
+
+    /** @brief Stops the modules in the same order as main(). */
+    void stopServer() {
+        services::NET_StopServer();
+        if (m_thr_server.joinable()) {
+            m_thr_server.join();
+        }
+        services::DMS_Deinit();
+        services::NET_DeinitServer();
+        PDO_Deinit();
+    }
+
+    /**
+     * @brief Sends requests on a new connection and reads the replies.
+     *
+     * @param sz_Requests   The request lines.
+     * @param int_LineCount Number of reply lines to wait for.
+     *
+     * @return The replies.
+     */
+    std::string ask(const std::string& sz_Requests, int int_LineCount) const {
+        const int fd_Client = pdo_connectTo(m_u16_port);
+        pdo_sendAll(fd_Client, sz_Requests);
+        const std::string sz_Replies = pdo_readLines(fd_Client, int_LineCount);
+        close(fd_Client);
+        return sz_Replies;
+    }
+
+    services::DMS_Config m_str_config;
+    KvStore              m_obj_store;
+    uint16_t             m_u16_port = 0;
+    std::thread          m_thr_server;
+};
+
+TEST_F(PdoPersistenceTest, ChangesSurviveARestart) {
+    startServer();
+    EXPECT_EQ(ask("SET a 1 b 2\nSET a 3\nSET c 4\nDEL b\nDEL nope\nGET a\n", 6),
+              "OK\nOK\nOK\nINT 1\nINT 0\nVALUE 3\n");
+    EXPECT_EQ(services::DMS_GetSavedSequence(), 4U);  // DEL nope changed nothing
+    stopServer();
+
+    /* The first request is a read: it must not wait for a save that never comes */
+    startServer();
+    EXPECT_EQ(ask("GET a\nGET b\nGET c\n", 3), "VALUE 3\nNIL\nVALUE 4\n");
+    EXPECT_EQ(m_obj_store.size(), 2U);
+    EXPECT_EQ(ask("SET d 5\n", 1), "OK\n");
+}
+
+TEST_F(PdoPersistenceTest, ChangeIsSavedBeforeItsReply) {
+    startServer();
+    for (uint64_t i = 1; i <= 20; i++) {
+        ASSERT_EQ(ask("SET k v\n", 1), "OK\n");
+        ASSERT_GE(services::DMS_GetSavedSequence(), i);
+    }
+}
+
+TEST_F(PdoPersistenceTest, FailedSaveStopsTheServerWithoutOk) {
+    startServer();
+    ASSERT_EQ(ask("SET a 1\n", 1), "OK\n");
+
+    /* A file size limit makes write() fail, like a full disk */
+    rlimit str_Before{};
+    ASSERT_EQ(getrlimit(RLIMIT_FSIZE, &str_Before), 0);
+    rlimit str_Limit          = str_Before;
+    str_Limit.rlim_cur        = 8;
+    const auto ptr_OldHandler = std::signal(SIGXFSZ, SIG_IGN);
+    ASSERT_EQ(setrlimit(RLIMIT_FSIZE, &str_Limit), 0);
+    const int fd_Client = pdo_connectTo(m_u16_port);
+    pdo_sendAll(fd_Client, "SET a 2\n");
+    m_thr_server.join();  // returns by itself
+    setrlimit(RLIMIT_FSIZE, &str_Before);
+    std::signal(SIGXFSZ, ptr_OldHandler);
+
+    EXPECT_LT(services::DMS_GetStatus(), 0);
+    stopServer();
+    EXPECT_EQ(pdo_readLines(fd_Client, 1), "");  // closed with no reply
+    close(fd_Client);
+
+    startServer();
+    EXPECT_EQ(ask("GET a\n", 1), "VALUE 1\n");
+}
+
+TEST_F(PdoPersistenceTest, RecoveryRefusesBadChanges) {
+    middlewares::WAL_Record str_Record;
+    str_Record.enm_Type = middlewares::WAL_RecordType::REC_SET;
+    str_Record.vec_Args = {"k", "v"};
+    EXPECT_EQ(PDO_OnRecover(str_Record), -P_ENOTINIT);
+
+    ASSERT_EQ(PDO_Init(&m_obj_store), P_OK);
+    EXPECT_EQ(PDO_OnRecover(str_Record), P_OK);
+    str_Record.vec_Args = {"k"};
+    EXPECT_EQ(PDO_OnRecover(str_Record), -P_EINVARG);
+    str_Record.enm_Type = static_cast<middlewares::WAL_RecordType>(0x7F);
+    EXPECT_EQ(PDO_OnRecover(str_Record), -P_EINVARG);
+    EXPECT_EQ(m_obj_store.size(), 1U);
 }
 
 }  // namespace

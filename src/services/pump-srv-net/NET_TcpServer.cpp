@@ -20,7 +20,9 @@
 
 #include "services/pump-srv-net/NET_TcpServer.hpp"
 
+#include <fcntl.h>
 #include <poll.h>
+#include <unistd.h>
 
 #include <array>
 #include <cerrno>
@@ -43,10 +45,12 @@ namespace {
 
 constexpr int         NET_POLL_TIMEOUT_MS  = 100;
 constexpr size_t      NET_READ_CHUNK_SIZE  = 4096;
+constexpr size_t      NET_WAKE_BUF_SIZE    = 64;
 constexpr size_t      NET_MAX_WRITE_BUFFER = 1024 * 1024;  // 1 MB
 constexpr size_t      NET_MAX_READ_BUFFER  = 1024 * 1024;  // 1 MB
 constexpr size_t      NET_WRITE_HIGH_WATER = 256 * 1024;   // 256 KB
 constexpr NetConnId_t NET_LISTEN_ID        = 0;            // The listening socket's connection ID
+constexpr NetConnId_t NET_WAKE_ID          = UINT64_MAX;   // The wake pipe's connection ID
 
 TcpServer*              net_ptr_server = nullptr;  // app's front door server, owned by NET
 std::atomic<TcpServer*> net_atm_server{nullptr};   // same server, for NET_StopServer()
@@ -59,6 +63,10 @@ NetReceiveHandler_t     net_fn_onReceive = nullptr;
 TcpServer::TcpServer(const NetServerConfig& str_NetConfig)
     : m_sz_bindIp(str_NetConfig.sz_BindIp), m_u16_port(str_NetConfig.u16_Port) {}
 
+TcpServer::~TcpServer() {
+    closeWakePipe();
+}
+
 int TcpServer::start() {
     if (m_obj_listen.isOpen()) {
         LOG_WRN("start() called on a server that is already started");
@@ -69,9 +77,15 @@ int TcpServer::start() {
        by default. Ignore it (SIG_IGN), so send() just returns with an error instead */
     std::signal(SIGPIPE, SIG_IGN);
 
-    const int int_Result = openListenSocket();
+    int int_Result = openWakePipe();
+
+    if (int_Result == P_OK) {
+        int_Result = openListenSocket();
+    }
+
     if (int_Result < 0) {
         m_obj_listen.close();
+        closeWakePipe();
     }
 
     return int_Result;
@@ -96,9 +110,13 @@ int TcpServer::run(NetReceiveHandler_t fn_OnReceive) {
         std::vector<NetConnId_t> vec_PollIds;
         vec_PollFds.push_back(pollfd{m_obj_listen.fd(), POLLIN, 0});
         vec_PollIds.push_back(NET_LISTEN_ID);
-        for (const auto& pair_Entry : m_map_connections) {
-            const Connection& str_Connection = pair_Entry.second;
-            int               int_Events     = 0;
+        vec_PollFds.push_back(pollfd{m_fd_wakeRead, POLLIN, 0});
+        vec_PollIds.push_back(NET_WAKE_ID);
+        for (auto& pair_Entry : m_map_connections) {
+            Connection& str_Connection = pair_Entry.second;
+            int         int_Events     = 0;
+
+            releaseHeld(str_Connection);
 
             /* Ask poll() to tell us when the client sends more, unless it's closing or its unsent
                replies are at or above NET_WRITE_HIGH_WATER */
@@ -107,9 +125,9 @@ int TcpServer::run(NetReceiveHandler_t fn_OnReceive) {
                 int_Events |= POLLIN;
             }
 
-            /* If there's still content in the write buffer, ask poll() to tell us when the socket
-               can send without waiting */
-            if (!str_Connection.sz_WriteBuffer.empty()) {
+            /* If some of the write buffer may be sent, ask poll() to notify when the socket can
+               send without waiting */
+            if (str_Connection.siz_NumSendBytes > 0) {
                 int_Events |= POLLOUT;
             }
 
@@ -144,12 +162,16 @@ int TcpServer::run(NetReceiveHandler_t fn_OnReceive) {
                 acceptConnections();
                 continue;  // New clients join the poll list next round
             }
+            if (u64_ConnId == NET_WAKE_ID) {
+                drainWakePipe();
+                continue;  // release() runs for every client next round
+            }
 
             Connection& str_Connection = m_map_connections.at(u64_ConnId);
             bool        bol_KeepOpen   = (str_PollFd.revents & (POLLERR | POLLNVAL)) == 0;
 
-            /* 1. Write: send what is queued */
-            if (bol_KeepOpen && !str_Connection.sz_WriteBuffer.empty()) {
+            /* 1. Write: send what is queued and not held */
+            if (bol_KeepOpen && str_Connection.siz_NumSendBytes > 0) {
                 const int int_Result = writeTo(str_Connection);
                 if (int_Result < 0) {
                     LOG_DBG("client %" PRIu64 ": write failed: %s", u64_ConnId,
@@ -216,14 +238,19 @@ int TcpServer::receive(NetConnId_t u64_ConnId, std::string** ptr_InBuff) {
 }
 
 int TcpServer::queue(NetConnId_t u64_ConnId, const std::string& sz_Data) {
+    return queueHeld(u64_ConnId, sz_Data, 0);
+}
+
+int TcpServer::queueHeld(NetConnId_t u64_ConnId, const std::string& sz_Data, uint64_t u64_WaitSeq) {
     const auto it_Conn = m_map_connections.find(u64_ConnId);
     if (it_Conn == m_map_connections.end() || it_Conn->second.bol_CloseAfterWrite) {
         return -P_EINVARG;
     }
+
     Connection& str_Connection = it_Conn->second;
 
-    /* Accept the whole message or none of it. queue() is the only thing that adds to the write
-       buffer, so it never holds more than NET_MAX_WRITE_BUFFER and siz_Free can't go negative */
+    /* Accept the whole message or none of it. Only this function adds to the write buffer, so it
+       never holds more than NET_MAX_WRITE_BUFFER and siz_Free can't go negative */
     const size_t siz_Free = NET_MAX_WRITE_BUFFER - str_Connection.sz_WriteBuffer.size();
     if (sz_Data.size() > siz_Free) {
         LOG_WRN("client %" PRIu64 ": %zu bytes don't fit in the write buffer (%zu free)",
@@ -231,9 +258,32 @@ int TcpServer::queue(NetConnId_t u64_ConnId, const std::string& sz_Data) {
         return -P_ERANGE;
     }
 
-    /* Queue it: run() writes it to the socket on its next round */
+    /* Queue it: run() writes it to the socket on its next round, or once it is released */
     str_Connection.sz_WriteBuffer += sz_Data;
+    std::deque<HeldBytes>& deq_HeldQueue = str_Connection.deq_HeldBytesQueue;
+    if (deq_HeldQueue.empty() && u64_WaitSeq <= m_atm_releasedSeq.load()) {
+        str_Connection.siz_NumSendBytes += sz_Data.size();
+    } else if (!deq_HeldQueue.empty() && u64_WaitSeq <= deq_HeldQueue.back().u64_WaitSeq) {
+        deq_HeldQueue.back().siz_NumBytes += sz_Data.size();
+    } else {
+        deq_HeldQueue.push_back({HeldBytes{sz_Data.size(), u64_WaitSeq}});
+    }
+
     return P_OK;
+}
+
+void TcpServer::release(uint64_t u64_ReleasedSeq) {
+    if (u64_ReleasedSeq <= m_atm_releasedSeq.load()) {
+        return;
+    }
+
+    /* Store first, then wake: once run() sees the byte, it also sees the new number. If the pipe is
+       full, write() fails, but then run() is about to wake up anyway */
+    m_atm_releasedSeq.store(u64_ReleasedSeq);
+    const char    ch_Dummy        = 0;
+    const ssize_t ssiz_NumWritten = write(m_fd_wakeWrite, &ch_Dummy, sizeof(ch_Dummy));
+
+    static_cast<void>(ssiz_NumWritten);  // so compiler don't complain
 }
 
 int TcpServer::close(NetConnId_t u64_ConnId) {
@@ -255,6 +305,65 @@ uint16_t TcpServer::port() const {
 // ================================================================================================
 // PRIVATE SCOPE
 // ================================================================================================
+int TcpServer::openWakePipe() {
+    int arr_WakeFds[2] = {-1, -1};
+    if (pipe(arr_WakeFds) == -1) {
+        const int int_Errno = errno;
+        LOG_ERR("pipe() failed: %s (errno %d)", STAT_ToString(STAT_MapErrno(int_Errno)), int_Errno);
+        return -STAT_MapErrno(int_Errno);
+    }
+
+    for (const int fd_WakeFd : arr_WakeFds) {
+        const int int_StFlags = fcntl(fd_WakeFd, F_GETFL, 0);
+        const int int_FdFlags = fcntl(fd_WakeFd, F_GETFD, 0);
+        /* Non-blocking: a full pipe never freezes the waker, and draining stops at EAGAIN.
+           Close-on-exec: 2nd pumpkin process doesn't inherit the pipe */
+        if (int_StFlags == -1 || int_FdFlags == -1 ||
+            fcntl(fd_WakeFd, F_SETFL, int_StFlags | O_NONBLOCK) == -1 ||
+            fcntl(fd_WakeFd, F_SETFD, int_FdFlags | FD_CLOEXEC) == -1) {
+            const int int_Errno = errno;
+            LOG_ERR("fcntl() on the wake pipe failed: %s (errno %d)",
+                    STAT_ToString(STAT_MapErrno(int_Errno)), int_Errno);
+            ::close(arr_WakeFds[0]);
+            ::close(arr_WakeFds[1]);
+            return -STAT_MapErrno(int_Errno);
+        }
+    }
+
+    m_fd_wakeRead  = arr_WakeFds[0];
+    m_fd_wakeWrite = arr_WakeFds[1];
+
+    return P_OK;
+}
+
+void TcpServer::closeWakePipe() {
+    if (m_fd_wakeRead == -1) {
+        return;
+    }
+    ::close(m_fd_wakeRead);
+    ::close(m_fd_wakeWrite);
+    m_fd_wakeRead  = -1;
+    m_fd_wakeWrite = -1;
+}
+
+void TcpServer::drainWakePipe() {
+    char    arr_WakeBytes[NET_WAKE_BUF_SIZE];
+    ssize_t ssiz_NumRead = 0;
+
+    do {
+        ssiz_NumRead = ::read(m_fd_wakeRead, arr_WakeBytes, sizeof(arr_WakeBytes));
+    } while (ssiz_NumRead > 0);
+}
+
+void TcpServer::releaseHeld(Connection& str_Conn) {
+    const uint64_t u64_ReleaseSeq = m_atm_releasedSeq.load();
+    while (!str_Conn.deq_HeldBytesQueue.empty() &&
+           str_Conn.deq_HeldBytesQueue.front().u64_WaitSeq <= u64_ReleaseSeq) {
+        str_Conn.siz_NumSendBytes += str_Conn.deq_HeldBytesQueue.front().siz_NumBytes;
+        str_Conn.deq_HeldBytesQueue.pop_front();
+    }
+}
+
 int TcpServer::openListenSocket() {
     /* Create the listening socket (IPv4, TCP) */
     int int_Ret = m_obj_listen.open();
@@ -376,15 +485,16 @@ int TcpServer::readFrom(NetConnId_t u64_ConnId, Connection& str_Connection) {
 
 int TcpServer::writeTo(Connection& str_Connection) {
     size_t    siz_NumBytesSent = 0;
-    const int int_Ret =
-        str_Connection.obj_Socket.send(str_Connection.sz_WriteBuffer.data(),
-                                       str_Connection.sz_WriteBuffer.size(), &siz_NumBytesSent);
+    const int int_Ret          = str_Connection.obj_Socket.send(
+        str_Connection.sz_WriteBuffer.data(), str_Connection.siz_NumSendBytes, &siz_NumBytesSent);
     if (int_Ret < 0) {
         return int_Ret;
     }
 
     /* Drop what was sent, keep the rest for the next POLLOUT */
     str_Connection.sz_WriteBuffer.erase(0, siz_NumBytesSent);
+    str_Connection.siz_NumSendBytes -= siz_NumBytesSent;
+
     return P_OK;
 }
 
@@ -472,6 +582,23 @@ int NET_Queue(NetConnId_t u64_ConnId, const std::string& sz_Data) {
     }
 
     return net_ptr_server->queue(u64_ConnId, sz_Data);
+}
+
+int NET_QueueHeld(NetConnId_t u64_ConnId, const std::string& sz_Data, uint64_t u64_WaitSeq) {
+    if (net_ptr_server == nullptr) {
+        return -P_ENOTINIT;
+    }
+
+    return net_ptr_server->queueHeld(u64_ConnId, sz_Data, u64_WaitSeq);
+}
+
+void NET_Release(uint64_t u64_ReleaseSeq) {
+    TcpServer* ptr_AtomServer = net_atm_server.load();
+    if (ptr_AtomServer == nullptr) {
+        return;
+    }
+
+    ptr_AtomServer->release(u64_ReleaseSeq);
 }
 
 int NET_Close(NetConnId_t u64_ConnId) {

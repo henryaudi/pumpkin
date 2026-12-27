@@ -22,6 +22,7 @@
 #define PUMPKIN_PDO_ORCHESTRATOR_HPP_
 
 #include "applications/pump-app-eng/ENG_KvStore.hpp"
+#include "middlewares/pump-mid-wal/WAL_Codec.hpp"
 #include "services/pump-srv-net/NET_TcpServer.hpp"
 
 namespace pumpkin::applications {
@@ -46,6 +47,21 @@ int PDO_Init(KvStore* ptr_Store);
  * @param u64_ConnId The connection that has input.
  */
 void PDO_OnReceive(services::NetConnId_t u64_ConnId);
+
+/**
+ * @brief DMS's record handler: applies one recovered change to the store.
+ *
+ * @param str_Record The change.
+ *
+ * @return P_OK; -P_ENOTINIT if PDO isn't initialized; -P_EINVARG if the change makes no sense.
+ */
+int PDO_OnRecover(const middlewares::WAL_Record& str_Record);
+
+/**
+ * @brief DMS's saved handler: releases the replies whose changes are saved. If saving failed, stops
+ *        the server instead, so those clients never get an OK. Runs on the disk worker thread.
+ */
+void PDO_OnSaved();
 
 /**
  * @brief Forgets the store. Call it after NET_DeinitServer(). Harmless if not initialized.
